@@ -9,6 +9,7 @@ const line = (name: string, kind: 'income' | 'expense', planned: number, actual:
   color: '#000000',
   due_day: null,
   pay_date: null,
+  paycheck_cents: null,
   planned_cents: planned,
   actual_cents: actual,
 });

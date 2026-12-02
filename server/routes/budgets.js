@@ -8,7 +8,7 @@ const router = express.Router();
 // Archived categories still show up if they have activity that month.
 const linesFor = async (month) => {
   const { rows } = await pool.query(
-    `SELECT c.id AS category_id, c.name, c.kind, c.color, c.due_day, c.pay_date,
+    `SELECT c.id AS category_id, c.name, c.kind, c.color, c.due_day, c.pay_date, c.paycheck_cents,
             coalesce(b.planned_cents, 0) AS planned_cents,
             coalesce(a.actual_cents, 0) AS actual_cents
      FROM budget.categories c

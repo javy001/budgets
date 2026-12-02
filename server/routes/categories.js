@@ -6,6 +6,7 @@ import {
   cleanText,
   isColor,
   isDate,
+  isCents,
   isDueDay,
   isKind,
   isUuid,
@@ -14,18 +15,22 @@ import {
 const router = express.Router();
 
 // Due days are for spending categories, paydays for income ones
-const SCHEDULE_ERROR = 'Only spending categories have a due day, and only income has a payday';
+const SCHEDULE_ERROR =
+  'Only spending categories have a due day, and only income has a payday and paycheck amount';
 
-// due_day and pay_date are optional; undefined leaves them out, null clears them
-const scheduleError = ({ due_day, pay_date }) => {
+// due_day, pay_date and paycheck_cents are optional; undefined leaves them out, null clears them
+const scheduleError = ({ due_day, pay_date, paycheck_cents }) => {
   if (due_day !== undefined && !isDueDay(due_day)) return 'Due day must be 1 to 31';
   if (pay_date !== undefined && pay_date !== null && !isDate(pay_date)) return 'Payday must be a date';
+  if (paycheck_cents !== undefined && paycheck_cents !== null && !isCents(paycheck_cents)) {
+    return 'Paycheck amount must be more than zero';
+  }
   return undefined;
 };
 
 // last_used lets the category picker put recently used categories first
 const SELECT = `
-  SELECT c.id, c.name, c.kind, c.color, c.archived, c.sort_order, c.due_day, c.pay_date,
+  SELECT c.id, c.name, c.kind, c.color, c.archived, c.sort_order, c.due_day, c.pay_date, c.paycheck_cents,
          (SELECT max(t.created_at) FROM budget.transactions t WHERE t.category_id = c.id)
            AS last_used,
          EXISTS (SELECT 1 FROM budget.transactions t WHERE t.category_id = c.id) AS in_use
@@ -37,20 +42,20 @@ router.get('/categories', async (_req, res) => {
 });
 
 router.post('/categories', async (req, res) => {
-  const { kind, color = '#71717a', due_day = null, pay_date = null } = req.body;
+  const { kind, color = '#71717a', due_day = null, pay_date = null, paycheck_cents = null } = req.body;
   const name = cleanText(req.body.name);
   if (!name || name.length > 40 || !isKind(kind) || !isColor(color)) {
     return res.status(400).json({ error: 'Name (up to 40 characters), kind and color are required' });
   }
-  const badSchedule = scheduleError({ due_day, pay_date });
+  const badSchedule = scheduleError({ due_day, pay_date, paycheck_cents });
   if (badSchedule) return res.status(400).json({ error: badSchedule });
   try {
     const { rows } = await pool.query(
-      `INSERT INTO budget.categories (name, kind, color, due_day, pay_date, sort_order)
-       VALUES ($1, $2, $3, $4, $5,
+      `INSERT INTO budget.categories (name, kind, color, due_day, pay_date, paycheck_cents, sort_order)
+       VALUES ($1, $2, $3, $4, $5, $6,
          (SELECT coalesce(max(sort_order) + 1, 0) FROM budget.categories WHERE kind = $2))
        RETURNING id`,
-      [name, kind, color, due_day, pay_date],
+      [name, kind, color, due_day, pay_date, paycheck_cents],
     );
     const { rows: created } = await pool.query(`${SELECT} WHERE c.id = $1`, [rows[0].id]);
     res.status(201).json(created[0]);
@@ -88,11 +93,12 @@ router.patch('/categories/:id', async (req, res) => {
     values.push(value);
     sets.push(`${column} = $${values.length}`);
   };
-  const { name, color, archived, sort_order, due_day, pay_date } = req.body;
-  const badSchedule = scheduleError({ due_day, pay_date });
+  const { name, color, archived, sort_order, due_day, pay_date, paycheck_cents } = req.body;
+  const badSchedule = scheduleError({ due_day, pay_date, paycheck_cents });
   if (badSchedule) return res.status(400).json({ error: badSchedule });
   if (due_day !== undefined) set('due_day', due_day);
   if (pay_date !== undefined) set('pay_date', pay_date);
+  if (paycheck_cents !== undefined) set('paycheck_cents', paycheck_cents);
   if (name !== undefined) {
     const clean = cleanText(name);
     if (!clean || clean.length > 40) return res.status(400).json({ error: 'Name is required' });

@@ -11,6 +11,7 @@ export interface Category {
   sort_order: number;
   due_day: number | null; // spending: a bill due this day each month
   pay_date: string | null; // income: a payday; repeats every two weeks
+  paycheck_cents: number | null; // income: what each of those paychecks brings in
   last_used: string | null; // ISO timestamp of the newest transaction
   in_use: boolean; // has transactions, so it can be archived but not deleted
 }
@@ -44,8 +45,11 @@ export interface BudgetLine {
   color: string;
   due_day: number | null;
   pay_date: string | null;
+  paycheck_cents: number | null;
   planned_cents: number;
   actual_cents: number;
+  // Client-side: no plan was typed in, so planned_cents is paychecks x paydays
+  planned_from_paychecks?: boolean;
 }
 
 export interface TrendReport {

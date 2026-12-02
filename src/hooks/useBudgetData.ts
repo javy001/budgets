@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import type { Month } from '@/lib/month';
+import { withPaycheckIncome } from '@/lib/schedule';
 import type {
   BudgetLine,
   Category,
@@ -32,6 +33,8 @@ export const useBudget = (month: Month) =>
   useQuery({
     queryKey: keys.budget(month),
     queryFn: () => api<BudgetLine[]>(`/budgets/${month}`),
+    // Income with a paycheck amount and no typed-in plan expects paycheck x paydays
+    select: (lines) => withPaycheckIncome(lines, month),
   });
 
 // Surplus (positive) or deficit (negative) carried in from earlier months
@@ -122,7 +125,7 @@ export function useCreateCategory() {
   return useMutation({
     mutationFn: (
       input: { name: string; kind: CategoryKind; color: string } & Partial<
-        Pick<Category, 'due_day' | 'pay_date'>
+        Pick<Category, 'due_day' | 'pay_date' | 'paycheck_cents'>
       >,
     ) =>
       api<Category>('/categories', { method: 'POST', body: input }),
@@ -137,7 +140,7 @@ export function useUpdateCategory() {
       id,
       ...patch
     }: { id: string } & Partial<
-      Pick<Category, 'name' | 'color' | 'archived' | 'sort_order' | 'due_day' | 'pay_date'>
+      Pick<Category, 'name' | 'color' | 'archived' | 'sort_order' | 'due_day' | 'pay_date' | 'paycheck_cents'>
     >) =>
       api<Category>(`/categories/${id}`, { method: 'PATCH', body: patch }),
     onSuccess: invalidate,

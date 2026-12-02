@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { categoryPalette } from '@/lib/category';
+import { centsToInput, parseDollarsToCents } from '@/lib/money';
 import { dayLabel, today } from '@/lib/month';
 import { nextPayday, ordinal } from '@/lib/schedule';
 import { useCreateCategory, useDeleteCategory, useUpdateCategory } from '../hooks/useBudgetData';
@@ -24,6 +25,12 @@ export function CategoryForm({ category, onDone }: { category: Category | null; 
   const [color, setColor] = React.useState(category?.color ?? categoryPalette[0]);
   const [dueDay, setDueDay] = React.useState(category?.due_day ? String(category.due_day) : '');
   const [payDate, setPayDate] = React.useState(category?.pay_date ?? '');
+  const [paycheck, setPaycheck] = React.useState(
+    category?.paycheck_cents ? centsToInput(category.paycheck_cents) : '',
+  );
+  const paycheckCents = paycheck.trim() ? parseDollarsToCents(paycheck) : null;
+  const paycheckError =
+    paycheck.trim() && (paycheckCents === null || paycheckCents === 0) ? 'Enter an amount, like 2600' : undefined;
   const [submitted, setSubmitted] = React.useState(false);
   const nameError = name.trim() ? undefined : 'Give it a name';
   const dueDayNumber = dueDay.trim() ? Number(dueDay) : null;
@@ -36,10 +43,12 @@ export function CategoryForm({ category, onDone }: { category: Category | null; 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     setSubmitted(true);
-    if (nameError || dueDayError) return;
+    if (nameError || dueDayError || (kind === 'income' && payDate && paycheckError)) return;
     // Only the field for this kind is sent; the other stays empty
     const schedule =
-      kind === 'expense' ? { due_day: dueDayNumber } : { pay_date: payDate || null };
+      kind === 'expense'
+        ? { due_day: dueDayNumber }
+        : { pay_date: payDate || null, paycheck_cents: payDate ? paycheckCents || null : null };
     if (category) {
       update.mutate(
         { id: category.id, name: name.trim(), color, ...schedule },
@@ -155,6 +164,32 @@ export function CategoryForm({ category, onDone }: { category: Category | null; 
             {payDate
               ? `Paid every other ${dayLabel(payDate).split(',')[0]}, next on ${dayLabel(nextPayday(payDate, today()))}`
               : 'Any recent or upcoming payday. Leave blank if it’s not a regular paycheck.'}
+          </span>
+        </Field>
+      )}
+
+      {kind === 'income' && payDate && (
+        <Field label="Amount per paycheck" htmlFor="cat-paycheck" error={submitted ? paycheckError : undefined}>
+          <div className="relative">
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-muted-foreground"
+            >
+              $
+            </span>
+            <Input
+              id="cat-paycheck"
+              inputMode="decimal"
+              autoComplete="off"
+              value={paycheck}
+              onChange={(e) => setPaycheck(e.target.value)}
+              aria-invalid={submitted && !!paycheckError}
+              className="pl-6 tabular"
+            />
+          </div>
+          <span className="text-[13px] text-muted-foreground">
+            Each month expects this times its paydays (three in some months), unless you type a different
+            amount on the Budget page.
           </span>
         </Field>
       )}

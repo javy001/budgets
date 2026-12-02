@@ -2,12 +2,11 @@ import { Link, useLocation } from 'react-router';
 import { formatCents, percentUsed } from '@/lib/money';
 import { monthTotals } from '@/lib/totals';
 import { swatchStyle } from '@/lib/category';
-import { dayLabel, monthLabel, today, type Month } from '@/lib/month';
-import { scheduleFor } from '@/lib/schedule';
+import { monthLabel } from '@/lib/month';
 import { cn } from '@/lib/utils';
-import type { BudgetLine } from '../types';
 import { Card, EmptyState, ProgressBar, StatTile } from '../components/Card';
 import { CashflowSankey } from '../components/charts/CashflowSankey';
+import { PaycheckPlan } from '../components/PaycheckPlan';
 import { useBudget, useCarryover } from '../hooks/useBudgetData';
 import { useMonth } from '../hooks/useMonth';
 import { PageError, PageLoading } from './PageStatus';
@@ -154,68 +153,7 @@ export function OverviewPage() {
         </Card>
       </div>
 
-      <BillsAndPaydays month={month} lines={lines} search={search} />
+      <PaycheckPlan month={month} lines={lines} carryover={t.carryover} />
     </>
-  );
-}
-
-// The month's bills and paychecks by date, with what's been paid or received
-function BillsAndPaydays({ month, lines, search }: { month: Month; lines: BudgetLine[]; search: string }) {
-  const items = scheduleFor(month, lines);
-  const now = today();
-
-  return (
-    <Card
-      title="Bills & paydays"
-      action={
-        <Link to={{ pathname: '/categories', search }} className="text-sm font-medium text-brand-text">
-          Set dates
-        </Link>
-      }
-    >
-      {items.length === 0 ? (
-        <EmptyState title="No bills or paydays this month">
-          Give a spending category a due day, or an income category a payday, on the Categories page.
-        </EmptyState>
-      ) : (
-        <ul className="m-0 mt-3 list-none p-0">
-          {items.map((item) => {
-            const past = item.date < now;
-            const status =
-              item.kind === 'payday'
-                ? item.done
-                  ? { text: 'Received', className: 'text-income-text' }
-                  : { text: item.date === now ? 'Payday today' : 'Payday', className: 'text-muted-foreground' }
-                : item.done
-                  ? { text: 'Paid', className: 'text-income-text' }
-                  : past
-                    ? { text: 'Past due', className: 'font-medium text-over-text' }
-                    : { text: item.date === now ? 'Due today' : 'Due', className: 'text-muted-foreground' };
-            return (
-              <li
-                key={`${item.category_id}:${item.date}`}
-                className={cn(
-                  'flex items-center gap-3 border-t px-4 py-3 text-sm md:px-6',
-                  item.done && 'text-muted-foreground',
-                )}
-              >
-                <span className="w-24 shrink-0 tabular md:w-28">{dayLabel(item.date)}</span>
-                <span className="inline-flex min-w-0 flex-1 items-center gap-2 font-medium">
-                  <span className="size-2.5 shrink-0 rounded-[3px]" style={swatchStyle(item.color)} />
-                  <span className="truncate">{item.name}</span>
-                </span>
-                <span className={cn('shrink-0 text-[13px] max-sm:hidden', status.className)}>{status.text}</span>
-                <span className="w-24 shrink-0 text-right tabular">
-                  {item.amount_cents > 0
-                    ? `${item.kind === 'payday' ? '+' : ''}${formatCents(item.amount_cents)}`
-                    : '—'}
-                  <span className={cn('block text-xs sm:hidden', status.className)}>{status.text}</span>
-                </span>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-    </Card>
   );
 }

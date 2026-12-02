@@ -8,8 +8,16 @@ import { dueDateIn, paydaysIn } from '@/lib/schedule';
 import { monthTotals } from '@/lib/totals';
 import { cn } from '@/lib/utils';
 import { Card, EmptyState, ProgressBar } from '../components/Card';
+import { DueDayInput } from '../components/DueDayInput';
+import { PaycheckPlan } from '../components/PaycheckPlan';
 import { PlanInput } from '../components/PlanInput';
-import { useBudget, useCarryover, useCopyPlan, useSetPlan } from '../hooks/useBudgetData';
+import {
+  useBudget,
+  useCarryover,
+  useCopyPlan,
+  useSetPlan,
+  useUpdateCategory,
+} from '../hooks/useBudgetData';
 import { useMonth } from '../hooks/useMonth';
 import type { BudgetLine } from '../types';
 import { PageError, PageLoading } from './PageStatus';
@@ -19,6 +27,7 @@ export function BudgetPage() {
   const budget = useBudget(month);
   const carryover = useCarryover(month);
   const setPlan = useSetPlan(month);
+  const updateCategory = useUpdateCategory();
   const copyPlan = useCopyPlan(month);
   const previous = shiftMonth(month, -1);
 
@@ -40,6 +49,12 @@ export function BudgetPage() {
 
   const save = (line: BudgetLine) => (cents: number) =>
     setPlan.mutateAsync([{ category_id: line.category_id, planned_cents: cents }]);
+  // Due days and paycheck amounts belong to the category, so they apply to every month
+  const saveDueDay = (line: BudgetLine) => (day: number | null) =>
+    updateCategory.mutateAsync({ id: line.category_id, due_day: day });
+  const savePaycheck = (line: BudgetLine) => (cents: number) =>
+    updateCategory.mutateAsync({ id: line.category_id, paycheck_cents: cents > 0 ? cents : null });
+  const edits = { onSave: save, onSaveDueDay: saveDueDay, onSavePaycheck: savePaycheck };
 
   const copy = () =>
     copyPlan.mutate(previous, {
@@ -97,8 +112,9 @@ export function BudgetPage() {
         </p>
       )}
 
-      <BudgetSection title="Spending" month={month} lines={expenses} onSave={save} />
-      <BudgetSection title="Income" month={month} lines={income} onSave={save} isIncome />
+      <BudgetSection title="Spending" month={month} lines={expenses} {...edits} />
+      <BudgetSection title="Income" month={month} lines={income} {...edits} isIncome />
+      <PaycheckPlan month={month} lines={lines} carryover={t.carryover} />
     </>
   );
 }
@@ -117,7 +133,12 @@ function scheduleText(line: BudgetLine, month: Month) {
   if (line.kind === 'expense' && line.due_day) return `Due ${shortDayLabel(dueDateIn(month, line.due_day))}`;
   if (line.kind === 'income' && line.pay_date) {
     const days = paydaysIn(month, line.pay_date);
-    return `Paid ${days.map(shortDayLabel).join(', ')}${days.length === 3 ? ' · 3 paychecks' : ''}`;
+    const count = line.planned_from_paychecks
+      ? ` · ${days.length} × ${formatCents(line.paycheck_cents ?? 0)}`
+      : days.length === 3
+        ? ' · 3 paychecks'
+        : '';
+    return `Paid ${days.map(shortDayLabel).join(', ')}${count}`;
   }
   return undefined;
 }
@@ -127,12 +148,16 @@ function BudgetSection({
   month,
   lines,
   onSave,
+  onSaveDueDay,
+  onSavePaycheck,
   isIncome = false,
 }: {
   title: string;
   month: Month;
   lines: BudgetLine[];
   onSave: (line: BudgetLine) => (cents: number) => Promise<unknown>;
+  onSaveDueDay: (line: BudgetLine) => (day: number | null) => Promise<unknown>;
+  onSavePaycheck: (line: BudgetLine) => (cents: number) => Promise<unknown>;
   isIncome?: boolean;
 }) {
   const planned = lines.reduce((a, l) => a + l.planned_cents, 0);
@@ -166,6 +191,15 @@ function BudgetSection({
                     <span className="text-[13px] text-muted-foreground">{scheduleText(l, month)}</span>
                   )}
                 </span>
+                {!isIncome && (
+                  <DueDayInput
+                    id={`due-m-${l.category_id}`}
+                    label={`Day of the month ${l.name} is due`}
+                    day={l.due_day}
+                    onSave={onSaveDueDay(l)}
+                    className="w-14"
+                  />
+                )}
                 <PlanInput
                   id={`plan-m-${l.category_id}`}
                   label={`${plannedLabel} for ${l.name}`}
@@ -174,6 +208,20 @@ function BudgetSection({
                   className="w-28"
                 />
               </div>
+              {isIncome && l.pay_date && (
+                <div className="flex items-center justify-end gap-3">
+                  <label htmlFor={`check-m-${l.category_id}`} className="text-[13px] text-muted-foreground">
+                    Per paycheck
+                  </label>
+                  <PlanInput
+                    id={`check-m-${l.category_id}`}
+                    label={`${l.name} per paycheck`}
+                    cents={l.paycheck_cents ?? 0}
+                    onSave={onSavePaycheck(l)}
+                    className="w-28"
+                  />
+                </div>
+              )}
               <ProgressBar percent={pct} over={over} label={`${l.name} ${actualLabel.toLowerCase()} of plan`} />
               <div className="flex justify-between text-[13px] tabular">
                 <span className="text-muted-foreground">
@@ -198,10 +246,13 @@ function BudgetSection({
 
       {/* Desktop: a table */}
       <div className="mt-3 hidden overflow-x-auto md:block">
-        <table className="w-full min-w-[720px] border-collapse text-sm">
+        <table className="w-full min-w-[800px] border-collapse text-sm">
           <thead>
             <tr className="text-left text-xs tracking-wide text-muted-foreground uppercase">
               <th scope="col" className="px-6 py-2.5 font-medium">Category</th>
+              <th scope="col" className={cn('px-2 py-2.5 text-center font-medium', isIncome ? 'w-32' : 'w-20')}>
+                {isIncome ? 'Per check' : 'Due day'}
+              </th>
               <th scope="col" className="w-36 px-4 py-2.5 text-right font-medium">{plannedLabel}</th>
               <th scope="col" className="px-4 py-2.5 text-right font-medium">{actualLabel}</th>
               <th scope="col" className="px-4 py-2.5 text-right font-medium">{isIncome ? 'Difference' : 'Remaining'}</th>
@@ -222,6 +273,27 @@ function BudgetSection({
                     </span>
                     {scheduleText(l, month) && (
                       <span className="block pl-5 text-xs text-muted-foreground">{scheduleText(l, month)}</span>
+                    )}
+                  </td>
+                  <td className="px-2 py-1.5">
+                    {isIncome ? (
+                      l.pay_date && (
+                        <PlanInput
+                          id={`check-${l.category_id}`}
+                          label={`${l.name} per paycheck`}
+                          cents={l.paycheck_cents ?? 0}
+                          onSave={onSavePaycheck(l)}
+                          className="w-28"
+                        />
+                      )
+                    ) : (
+                      <DueDayInput
+                        id={`due-${l.category_id}`}
+                        label={`Day of the month ${l.name} is due`}
+                        day={l.due_day}
+                        onSave={onSaveDueDay(l)}
+                        className="mx-auto w-14"
+                      />
                     )}
                   </td>
                   <td className="px-4 py-1.5">
@@ -257,6 +329,7 @@ function BudgetSection({
           <tfoot>
             <tr className="border-t bg-muted/50 font-semibold">
               <th scope="row" className="px-6 py-3 text-left">Total</th>
+              <td />
               <td className="px-4 py-3 text-right tabular">{formatCents(planned)}</td>
               <td className="px-4 py-3 text-right tabular">{formatCents(actual)}</td>
               <td className="px-4 py-3 text-right tabular">
