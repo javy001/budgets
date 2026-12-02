@@ -67,6 +67,10 @@ describe('withPaycheckIncome', () => {
     const lines = [{ ...salary, paycheck_cents: 260000, planned_cents: 500000 }];
     expect(withPaycheckIncome(lines, '2026-12')[0].planned_cents).toBe(500000);
   });
+  it('expects nothing from income left off the plan', () => {
+    const lines = [{ ...salary, paycheck_cents: 260000, in_plan: false }];
+    expect(withPaycheckIncome(lines, '2026-12')[0].planned_cents).toBe(0);
+  });
 });
 
 describe('paycheckPlan', () => {

@@ -63,6 +63,8 @@ export interface BudgetLine {
   paycheck_cents: number | null;
   planned_cents: number;
   actual_cents: number;
+  // On the month's plan. False: off the plan, shown only for its transactions
+  in_plan: boolean;
   // Client-side: no plan was typed in, so planned_cents is paychecks x paydays
   planned_from_paychecks?: boolean;
 }

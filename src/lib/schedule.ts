@@ -56,13 +56,15 @@ interface ScheduledLine {
   pay_date: string | null;
   paycheck_cents: number | null;
   planned_from_paychecks?: boolean;
+  in_plan?: boolean;
 }
 
 // Income paid every two weeks with a paycheck amount, and no plan typed in for
-// the month, is expected to bring in paycheck x the month's paydays
+// the month, is expected to bring in paycheck x the month's paydays. Income
+// left off the month's plan expects nothing.
 export function withPaycheckIncome<T extends ScheduledLine>(lines: T[], month: Month): T[] {
   return lines.map((l) =>
-    l.kind === 'income' && l.pay_date && l.paycheck_cents && l.planned_cents === 0
+    l.kind === 'income' && l.in_plan !== false && l.pay_date && l.paycheck_cents && l.planned_cents === 0
       ? {
           ...l,
           planned_cents: l.paycheck_cents * paydaysIn(month, l.pay_date).length,
@@ -127,7 +129,7 @@ export interface PaycheckPlan {
 // in; everyday spending is shared out by the days in each period; whatever a
 // period doesn't use carries into the next. Undefined with no paydays.
 export function paycheckPlan(month: Month, lines: ScheduledLine[], carryover = 0): PaycheckPlan | undefined {
-  const scheduled = lines.filter((l) => l.kind === 'income' && l.pay_date);
+  const scheduled = lines.filter((l) => l.kind === 'income' && l.in_plan !== false && l.pay_date);
   const paydays = scheduled.flatMap((l) => paydaysIn(month, l.pay_date!));
   if (paydays.length === 0) return undefined;
 

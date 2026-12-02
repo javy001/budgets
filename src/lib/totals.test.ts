@@ -12,6 +12,7 @@ const line = (name: string, kind: 'income' | 'expense', planned: number, actual:
   paycheck_cents: null,
   planned_cents: planned,
   actual_cents: actual,
+  in_plan: true,
 });
 
 const sum = (xs: { value: number }[]) => xs.reduce((a, x) => a + x.value, 0);

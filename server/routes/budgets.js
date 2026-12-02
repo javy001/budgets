@@ -4,13 +4,16 @@ import { isCents, isMonth, isUuid, monthStart } from '../validation.js';
 
 const router = express.Router();
 
-// One line per category for the month: what was planned and what actually happened.
-// Archived categories still show up if they have activity that month.
+// One line per category on the month's plan: what was planned and what actually
+// happened. A category is on the plan once it has a budgets row for the month,
+// even at zero. One that's off the plan still shows if it has activity that
+// month, so the totals add up; in_plan tells the two apart.
 const linesFor = async (month) => {
   const { rows } = await pool.query(
     `SELECT c.id AS category_id, c.name, c.kind, c.color, c.due_day, c.pay_date, c.paycheck_cents,
             coalesce(b.planned_cents, 0) AS planned_cents,
-            coalesce(a.actual_cents, 0) AS actual_cents
+            coalesce(a.actual_cents, 0) AS actual_cents,
+            b.category_id IS NOT NULL AS in_plan
      FROM budget.categories c
      LEFT JOIN budget.budgets b ON b.category_id = c.id AND b.month = $1::date
      LEFT JOIN (
@@ -19,7 +22,7 @@ const linesFor = async (month) => {
        WHERE date >= $1::date AND date < ($1::date + interval '1 month')
        GROUP BY category_id
      ) a ON a.category_id = c.id
-     WHERE NOT c.archived OR a.actual_cents IS NOT NULL OR b.planned_cents IS NOT NULL
+     WHERE b.category_id IS NOT NULL OR a.actual_cents IS NOT NULL
      ORDER BY c.kind DESC, c.sort_order, c.name`,
     [monthStart(month)],
   );
@@ -72,7 +75,39 @@ router.put('/budgets/:month', async (req, res) => {
   res.json(await linesFor(month));
 });
 
-// Copy another month's plan into this one, without overwriting amounts already set here
+// Body: { category_ids: [...] }. Puts those categories on the month's plan at
+// zero; ones already on it keep their amounts.
+router.post('/budgets/:month/categories', async (req, res) => {
+  const { month } = req.params;
+  const ids = req.body?.category_ids;
+  if (!isMonth(month)) return res.status(400).json({ error: 'month must be YYYY-MM' });
+  if (!Array.isArray(ids) || ids.length === 0 || !ids.every(isUuid)) {
+    return res.status(400).json({ error: 'Pick at least one category to add' });
+  }
+  const { rowCount } = await pool.query(
+    `INSERT INTO budget.budgets (month, category_id, planned_cents)
+     SELECT $1::date, c.id, 0
+     FROM budget.categories c
+     WHERE c.id = ANY($2::uuid[])
+     ON CONFLICT (month, category_id) DO NOTHING`,
+    [monthStart(month), ids],
+  );
+  res.json({ added: rowCount, lines: await linesFor(month) });
+});
+
+// Takes a category off the month's plan, amount and all. Its transactions stay.
+router.delete('/budgets/:month/categories/:id', async (req, res) => {
+  const { month, id } = req.params;
+  if (!isMonth(month) || !isUuid(id)) return res.status(400).json({ error: 'Bad month or category' });
+  await pool.query('DELETE FROM budget.budgets WHERE month = $1::date AND category_id = $2', [
+    monthStart(month),
+    id,
+  ]);
+  res.json(await linesFor(month));
+});
+
+// Copy another month's plan (its categories and amounts) into this one, without
+// overwriting amounts already set here
 router.post('/budgets/:month/copy-from/:from', async (req, res) => {
   const { month, from } = req.params;
   if (!isMonth(month) || !isMonth(from) || month === from) {

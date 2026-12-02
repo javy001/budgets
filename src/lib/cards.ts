@@ -44,6 +44,7 @@ export function linesByCard(lines: BudgetLine[], groups: CardGroup[]): BudgetLin
       paycheck_cents: null,
       planned_cents: 0,
       actual_cents: g.total_cents,
+      in_plan: true,
     })),
   ];
 }

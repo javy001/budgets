@@ -110,6 +110,34 @@ export function useSetPlan(month: Month) {
   });
 }
 
+// Put categories on the month's plan (at zero), or take one off it
+export function useAddToPlan(month: Month) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (ids: string[]) =>
+      api<{ added: number; lines: BudgetLine[] }>(`/budgets/${month}/categories`, {
+        method: 'POST',
+        body: { category_ids: ids },
+      }),
+    onSuccess: ({ lines }) => {
+      qc.setQueryData(keys.budget(month), lines);
+      qc.invalidateQueries({ queryKey: ['reports'] });
+    },
+  });
+}
+
+export function useRemoveFromPlan(month: Month) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) =>
+      api<BudgetLine[]>(`/budgets/${month}/categories/${id}`, { method: 'DELETE' }),
+    onSuccess: (lines) => {
+      qc.setQueryData(keys.budget(month), lines);
+      qc.invalidateQueries({ queryKey: ['reports'] });
+    },
+  });
+}
+
 export function useCopyPlan(month: Month) {
   const qc = useQueryClient();
   return useMutation({
