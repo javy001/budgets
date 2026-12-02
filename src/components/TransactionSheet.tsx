@@ -8,6 +8,7 @@ import { centsToInput, parseDollarsToCents } from '@/lib/money';
 import { defaultDateFor } from '@/lib/month';
 import { tapFeedback } from '@/lib/haptics';
 import { useCards, useCategories, useSaveTransaction } from '../hooks/useBudgetData';
+import { useAmountField } from '../hooks/useAmountField';
 import { useDeleteWithUndo } from '../hooks/useDeleteWithUndo';
 import { useMonth } from '../hooks/useMonth';
 import type { CategoryKind, Transaction } from '../types';
@@ -55,6 +56,7 @@ function TransactionForm({ transaction, onDone }: { transaction?: Transaction; o
   const [note, setNote] = React.useState(transaction?.note ?? '');
   const [submitted, setSubmitted] = React.useState(false);
 
+  const amountField = useAmountField(amount, setAmount);
   const cents = parseDollarsToCents(amount);
   const amountError = cents === null || cents === 0 ? 'Enter an amount, like 12.50' : undefined;
   const categoryOfKind = categories.data?.find((c) => c.id === categoryId)?.kind === kind;
@@ -123,8 +125,7 @@ function TransactionForm({ transaction, onDone }: { transaction?: Transaction; o
             placeholder="0.00"
             // Straight to the number pad when adding; editing keeps the keyboard down
             autoFocus={!transaction}
-            value={amount}
-            onChange={(e) => setAmount(e.target.value)}
+            {...amountField}
             aria-invalid={submitted && !!amountError}
             className="h-14 pl-8 text-2xl! font-semibold tabular md:h-12"
           />

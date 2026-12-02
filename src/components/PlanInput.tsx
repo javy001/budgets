@@ -2,6 +2,7 @@ import React from 'react';
 import { toast } from 'sonner';
 import { centsToInput, parseDollarsToCents } from '@/lib/money';
 import { cn } from '@/lib/utils';
+import { useAmountField } from '../hooks/useAmountField';
 
 interface Props {
   id: string;
@@ -17,6 +18,10 @@ export function PlanInput({ id, label, cents, onSave, className }: Props) {
   // Set once a draft is saved (or dropped) so Enter followed by blur doesn't save twice
   const handled = React.useRef(false);
   const value = draft ?? centsToInput(cents);
+  const field = useAmountField(value, (text) => {
+    handled.current = false;
+    setDraft(text);
+  });
 
   const commit = () => {
     if (draft === null || handled.current) return;
@@ -49,12 +54,8 @@ export function PlanInput({ id, label, cents, onSave, className }: Props) {
         inputMode="decimal"
         enterKeyHint="done"
         autoComplete="off"
-        value={value}
+        {...field}
         onFocus={(e) => e.target.select()}
-        onChange={(e) => {
-          handled.current = false;
-          setDraft(e.target.value);
-        }}
         onBlur={commit}
         onKeyDown={(e) => {
           if (e.key === 'Enter') {

@@ -8,6 +8,7 @@ import { categoryPalette } from '@/lib/category';
 import { centsToInput, parseDollarsToCents } from '@/lib/money';
 import { dayLabel, today } from '@/lib/month';
 import { nextPayday, ordinal } from '@/lib/schedule';
+import { useAmountField } from '../hooks/useAmountField';
 import { useCreateCategory, useDeleteCategory, useUpdateCategory } from '../hooks/useBudgetData';
 import type { Category, CategoryKind } from '../types';
 import { ColorWheel } from './ColorWheel';
@@ -28,6 +29,7 @@ export function CategoryForm({ category, onDone }: { category: Category | null; 
   const [paycheck, setPaycheck] = React.useState(
     category?.paycheck_cents ? centsToInput(category.paycheck_cents) : '',
   );
+  const paycheckField = useAmountField(paycheck, setPaycheck);
   const paycheckCents = paycheck.trim() ? parseDollarsToCents(paycheck) : null;
   const paycheckError =
     paycheck.trim() && (paycheckCents === null || paycheckCents === 0) ? 'Enter an amount, like 2600' : undefined;
@@ -181,8 +183,7 @@ export function CategoryForm({ category, onDone }: { category: Category | null; 
               id="cat-paycheck"
               inputMode="decimal"
               autoComplete="off"
-              value={paycheck}
-              onChange={(e) => setPaycheck(e.target.value)}
+              {...paycheckField}
               aria-invalid={submitted && !!paycheckError}
               className="pl-6 tabular"
             />
