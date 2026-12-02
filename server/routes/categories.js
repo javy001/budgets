@@ -7,20 +7,17 @@ import {
   isColor,
   isDate,
   isCents,
-  isDueDay,
   isKind,
   isUuid,
 } from '../validation.js';
 
 const router = express.Router();
 
-// Due days are for spending categories, paydays for income ones
-const SCHEDULE_ERROR =
-  'Only spending categories have a due day, and only income has a payday and paycheck amount';
+// Paydays and paycheck amounts are for income categories (bills have their own table)
+const SCHEDULE_ERROR = 'Only income categories have a payday and paycheck amount';
 
-// due_day, pay_date and paycheck_cents are optional; undefined leaves them out, null clears them
-const scheduleError = ({ due_day, pay_date, paycheck_cents }) => {
-  if (due_day !== undefined && !isDueDay(due_day)) return 'Due day must be 1 to 31';
+// pay_date and paycheck_cents are optional; undefined leaves them out, null clears them
+const scheduleError = ({ pay_date, paycheck_cents }) => {
   if (pay_date !== undefined && pay_date !== null && !isDate(pay_date)) return 'Payday must be a date';
   if (paycheck_cents !== undefined && paycheck_cents !== null && !isCents(paycheck_cents)) {
     return 'Paycheck amount must be more than zero';
@@ -30,7 +27,7 @@ const scheduleError = ({ due_day, pay_date, paycheck_cents }) => {
 
 // last_used lets the category picker put recently used categories first
 const SELECT = `
-  SELECT c.id, c.name, c.kind, c.color, c.archived, c.sort_order, c.due_day, c.pay_date, c.paycheck_cents,
+  SELECT c.id, c.name, c.kind, c.color, c.archived, c.sort_order, c.pay_date, c.paycheck_cents,
          (SELECT max(t.created_at) FROM budget.transactions t WHERE t.category_id = c.id)
            AS last_used,
          EXISTS (SELECT 1 FROM budget.transactions t WHERE t.category_id = c.id) AS in_use
@@ -42,20 +39,20 @@ router.get('/categories', async (_req, res) => {
 });
 
 router.post('/categories', async (req, res) => {
-  const { kind, color = '#71717a', due_day = null, pay_date = null, paycheck_cents = null } = req.body;
+  const { kind, color = '#71717a', pay_date = null, paycheck_cents = null } = req.body;
   const name = cleanText(req.body.name);
   if (!name || name.length > 40 || !isKind(kind) || !isColor(color)) {
     return res.status(400).json({ error: 'Name (up to 40 characters), kind and color are required' });
   }
-  const badSchedule = scheduleError({ due_day, pay_date, paycheck_cents });
+  const badSchedule = scheduleError({ pay_date, paycheck_cents });
   if (badSchedule) return res.status(400).json({ error: badSchedule });
   try {
     const { rows } = await pool.query(
-      `INSERT INTO budget.categories (name, kind, color, due_day, pay_date, paycheck_cents, sort_order)
-       VALUES ($1, $2, $3, $4, $5, $6,
+      `INSERT INTO budget.categories (name, kind, color, pay_date, paycheck_cents, sort_order)
+       VALUES ($1, $2, $3, $4, $5,
          (SELECT coalesce(max(sort_order) + 1, 0) FROM budget.categories WHERE kind = $2))
        RETURNING id`,
-      [name, kind, color, due_day, pay_date, paycheck_cents],
+      [name, kind, color, pay_date, paycheck_cents],
     );
     const { rows: created } = await pool.query(`${SELECT} WHERE c.id = $1`, [rows[0].id]);
     res.status(201).json(created[0]);
@@ -93,10 +90,9 @@ router.patch('/categories/:id', async (req, res) => {
     values.push(value);
     sets.push(`${column} = $${values.length}`);
   };
-  const { name, color, archived, sort_order, due_day, pay_date, paycheck_cents } = req.body;
-  const badSchedule = scheduleError({ due_day, pay_date, paycheck_cents });
+  const { name, color, archived, sort_order, pay_date, paycheck_cents } = req.body;
+  const badSchedule = scheduleError({ pay_date, paycheck_cents });
   if (badSchedule) return res.status(400).json({ error: badSchedule });
-  if (due_day !== undefined) set('due_day', due_day);
   if (pay_date !== undefined) set('pay_date', pay_date);
   if (paycheck_cents !== undefined) set('paycheck_cents', paycheck_cents);
   if (name !== undefined) {
@@ -151,6 +147,8 @@ router.delete('/categories/:id', async (req, res) => {
         .status(409)
         .json({ error: 'This category has transactions. Archive it instead.' });
     }
+    // With no transactions, nothing paid its bills either
+    await client.query('DELETE FROM budget.bills WHERE category_id = $1', [id]);
     await client.query('DELETE FROM budget.budgets WHERE category_id = $1', [id]);
     const { rowCount } = await client.query('DELETE FROM budget.categories WHERE id = $1', [id]);
     await client.query('COMMIT');

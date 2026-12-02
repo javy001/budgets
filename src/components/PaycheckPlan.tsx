@@ -63,9 +63,9 @@ export function PaycheckPlan({
           )}
           {plan.everyday.length > 0 && (
             <p className="m-0 border-t px-4 py-3 text-[13px] text-muted-foreground md:px-6">
-              <span className="font-medium text-foreground">Everyday spending</span> is planned spending with no
-              due day ({plan.everyday.map((e) => e.name).join(', ')}), spread over the month by days. To put
-              one on a date, give it a due day on the Budget page.
+              <span className="font-medium text-foreground">Everyday spending</span> is what’s planned beyond
+              bills ({plan.everyday.map((e) => e.name).join(', ')}), spread over the month by days. To put
+              something on a date, add it as a bill on the Categories page.
             </p>
           )}
         </>
@@ -117,7 +117,7 @@ function Period({ period: p, last, cash }: { period: PayPeriod; last: boolean; c
         ))}
         {p.bills.map((b) => (
           <Row
-            key={b.category_id}
+            key={b.bill_id}
             color={b.color}
             label={b.name}
             when={`Due ${dayLabel(b.date)}${b.card ? ` · charged to ${b.card}` : ''}`}

@@ -1,6 +1,7 @@
 import { addDays, differenceInCalendarDays, endOfMonth, format, getDaysInMonth, parse } from 'date-fns';
 import type { Month } from './month';
 import type { CardCash, Statement } from './statements';
+import type { MonthBill } from '../types';
 
 // Bills are due on a day of the month; paydays repeat every two weeks.
 // Dates are 'YYYY-MM-DD' strings, like everywhere else.
@@ -53,10 +54,11 @@ interface ScheduledLine {
   kind: 'income' | 'expense';
   planned_cents: number;
   actual_cents: number;
-  due_day: number | null;
   pay_date: string | null;
   paycheck_cents: number | null;
+  bills: MonthBill[];
   planned_from_paychecks?: boolean;
+  planned_from_bills?: boolean;
   in_plan?: boolean;
 }
 
@@ -74,6 +76,24 @@ export function withPaycheckIncome<T extends ScheduledLine>(lines: T[], month: M
       : l,
   );
 }
+
+// A spending category on the plan with no amount typed in is expected to need
+// what its active bills cost. Bills whose amount varies add nothing.
+export function withBillPlans<T extends ScheduledLine>(lines: T[]): T[] {
+  return lines.map((l) => {
+    if (l.kind !== 'expense' || l.in_plan === false || l.planned_cents !== 0) return l;
+    const total = l.bills.reduce((a, b) => a + (b.archived ? 0 : (b.amount_cents ?? 0)), 0);
+    return total > 0 ? { ...l, planned_cents: total, planned_from_bills: true } : l;
+  });
+}
+
+// What a bill takes in a month: its usual amount, or what was paid if that's
+// more (or if the amount varies)
+export const billAmount = (b: MonthBill) => Math.max(b.amount_cents ?? 0, b.paid_cents);
+
+// Paid once the month's payments reach its amount; with no amount, once anything was paid
+export const billPaid = (b: MonthBill) =>
+  b.amount_cents ? b.paid_cents >= b.amount_cents : b.paid_cents > 0;
 
 // `total` split into whole-cent pieces in proportion to `weights`, adding back up exactly
 function split(total: number, weights: number[]) {
@@ -98,6 +118,7 @@ export interface PeriodIncome {
 }
 
 export interface PeriodBill {
+  bill_id: string;
   category_id: string;
   name: string;
   color: string;
@@ -120,7 +141,7 @@ export interface PayPeriod {
   income: PeriodIncome[];
   bills: PeriodBill[];
   card_payments: Statement[]; // card statements due in the period
-  // Spending with no due day: this period's share of the plan, or with card
+  // Spending that isn't a bill: this period's share of the plan, or with card
   // billing set up, what was spent in cash on these days
   everyday_cents: number;
   closing_cents: number; // opening + income - bills - card payments - everyday; negative is short
@@ -128,15 +149,15 @@ export interface PayPeriod {
 
 export interface PaycheckPlan {
   periods: PayPeriod[];
-  // Planned spending with no due day, spread over the month by days. Empty in
-  // cash mode, where that spending goes on cards.
+  // Planned spending beyond each category's bills, spread over the month by
+  // days. Empty in cash mode, where spending counts on the day it happened.
   everyday: { name: string; planned_cents: number }[];
   // Card billing is set up: card spending leaves the bank with the card payment
   cash: boolean;
 }
 
-// The month cut at each payday. Bills land in the period their due date falls
-// in; everyday spending is shared out by the days in each period; whatever a
+// The month cut at each payday. Each bill lands in the period its due date
+// falls in; everyday spending is shared out by the days in each period; whatever a
 // period doesn't use carries into the next. Undefined with no paydays.
 //
 // With card billing (`cards`), it follows cash instead: card statements are
@@ -187,19 +208,22 @@ export function paycheckPlan(
         receivedSoFar -= amounts[i];
         periodOf(date).income.push({ ...base, date, amount_cents: amounts[i], received });
       });
-    } else if (l.due_day) {
-      const date = dueDateIn(month, l.due_day);
-      const amount = l.planned_cents > 0 ? l.planned_cents : l.actual_cents;
-      const paid = l.planned_cents > 0 ? l.actual_cents >= l.planned_cents : l.actual_cents > 0;
-      const onCard = cards?.on_cards.get(l.category_id);
-      periodOf(date).bills.push({
-        ...base,
-        date,
-        amount_cents: amount,
-        paid,
-        card: onCard?.card,
-        cash_cents: Math.max(0, amount - (onCard?.cents ?? 0)),
-      });
+    } else {
+      for (const b of l.bills) {
+        const date = dueDateIn(month, b.due_day);
+        const amount = billAmount(b);
+        const onCard = cards?.bills_on_cards.get(b.id);
+        periodOf(date).bills.push({
+          ...base,
+          bill_id: b.id,
+          name: b.name,
+          date,
+          amount_cents: amount,
+          paid: billPaid(b),
+          card: onCard?.card,
+          cash_cents: Math.max(0, amount - (onCard?.cents ?? 0)),
+        });
+      }
     }
   }
   for (const s of cards?.payments ?? []) periodOf(s.due).card_payments.push(s);
@@ -221,15 +245,19 @@ export function paycheckPlan(
 
   let everyday: PaycheckPlan['everyday'] = [];
   if (cards) {
-    // Cash spending outside the bills, on the day it happened
-    const bills = new Set(lines.filter((l) => l.kind === 'expense' && l.due_day).map((l) => l.category_id));
+    // Cash spending that paid no bill, on the day it happened
     for (const c of cards.cash) {
-      if (!bills.has(c.category_id)) periodOf(c.date).everyday_cents += c.total_cents;
+      if (!c.bill_id) periodOf(c.date).everyday_cents += c.total_cents;
     }
   } else {
+    // What each category plans beyond its bills
     everyday = lines
-      .filter((l) => l.kind === 'expense' && !l.due_day && l.planned_cents > 0)
-      .map((l) => ({ name: l.name, planned_cents: l.planned_cents }));
+      .filter((l) => l.kind === 'expense')
+      .map((l) => ({
+        name: l.name,
+        planned_cents: l.planned_cents - l.bills.reduce((a, b) => a + billAmount(b), 0),
+      }))
+      .filter((e) => e.planned_cents > 0);
     const shares = split(
       everyday.reduce((a, e) => a + e.planned_cents, 0),
       periods.map((p) => p.days),

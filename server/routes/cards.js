@@ -146,18 +146,19 @@ router.get('/reports/cards', async (req, res) => {
   res.json(rows);
 });
 
-// GET /reports/card-activity?month=YYYY-MM: spending per day, card and category
-// from two months before `month` through its end, enough to cover every card
-// statement that's open or due in it. card_id is null for cash or debit.
+// GET /reports/card-activity?month=YYYY-MM: spending per day, card, category
+// and bill from two months before `month` through its end, enough to cover
+// every card statement that's open or due in it. card_id is null for cash or
+// debit, bill_id for spending that paid no bill.
 router.get('/reports/card-activity', async (req, res) => {
   const { month } = req.query;
   if (!isMonth(month)) return res.status(400).json({ error: 'month must be YYYY-MM' });
   const { rows } = await pool.query(
-    `SELECT t.card_id, t.category_id, t.date, sum(t.amount_cents)::int AS total_cents
+    `SELECT t.card_id, t.category_id, t.bill_id, t.date, sum(t.amount_cents)::int AS total_cents
      FROM budget.transactions t
      JOIN budget.categories c ON c.id = t.category_id AND c.kind = 'expense'
      WHERE t.date >= ($1::date - interval '2 months') AND t.date < ($1::date + interval '1 month')
-     GROUP BY t.card_id, t.category_id, t.date
+     GROUP BY t.card_id, t.category_id, t.bill_id, t.date
      ORDER BY t.date`,
     [monthStart(month)],
   );

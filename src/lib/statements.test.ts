@@ -39,9 +39,11 @@ const charge = (
   date: string,
   total_cents: number,
   category_id = 'groceries',
+  bill_id: string | null = null,
 ) => ({
   card_id,
   category_id,
+  bill_id,
   date,
   total_cents,
 });
@@ -118,7 +120,7 @@ describe('cardCash', () => {
     const activity = [
       charge('amex', '2026-11-15', 700), // paid Dec 14
       charge('amex', '2026-12-03', 300),
-      charge('amex', '2026-12-05', 200, 'rent'),
+      charge('amex', '2026-12-05', 200, 'housing', 'rent'),
       charge('plain', '2026-12-04', 50),
       charge(null, '2026-12-06', 25),
     ];
@@ -127,8 +129,8 @@ describe('cardCash', () => {
     expect(cash.payments).toEqual([
       expect.objectContaining({ due: '2026-12-14', amount_cents: 700 }),
     ]);
-    expect(cash.on_cards.get('groceries')).toEqual({ cents: 300, card: 'Amex' });
-    expect(cash.on_cards.get('rent')).toEqual({ cents: 200, card: 'Amex' });
+    // Only bill payments are tracked per bill; other card spending waits for the statement
+    expect([...cash.bills_on_cards]).toEqual([['rent', { cents: 200, card: 'Amex' }]]);
     expect(cash.cash.map((c) => c.total_cents)).toEqual([50, 25]);
   });
 });

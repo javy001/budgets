@@ -8,11 +8,12 @@ import { centsToInput, parseDollarsToCents } from '@/lib/money';
 import { defaultDateFor } from '@/lib/month';
 import { tapFeedback } from '@/lib/haptics';
 import { cn } from '@/lib/utils';
-import { useCards, useCategories, useSaveTransaction } from '../hooks/useBudgetData';
+import { useBills, useCards, useCategories, useSaveTransaction } from '../hooks/useBudgetData';
 import { useAmountField } from '../hooks/useAmountField';
 import { useDeleteWithUndo } from '../hooks/useDeleteWithUndo';
 import { useMonth } from '../hooks/useMonth';
 import type { CategoryKind, Transaction } from '../types';
+import { BillPicker } from './BillPicker';
 import { CardPicker } from './CardPicker';
 import { CategoryPicker } from './CategoryPicker';
 import { DatePicker } from './DatePicker';
@@ -43,6 +44,7 @@ function TransactionForm({ transaction, onDone }: { transaction?: Transaction; o
   const [month] = useMonth();
   const categories = useCategories();
   const cards = useCards();
+  const bills = useBills();
   const save = useSaveTransaction();
   const deleteWithUndo = useDeleteWithUndo();
 
@@ -55,6 +57,17 @@ function TransactionForm({ transaction, onDone }: { transaction?: Transaction; o
   const [negative, setNegative] = React.useState((transaction?.amount_cents ?? 0) < 0);
   const [categoryId, setCategoryId] = React.useState(transaction?.category_id ?? '');
   const [cardId, setCardId] = React.useState<string | null>(transaction?.card_id ?? null);
+  const [billId, setBillId] = React.useState<string | null>(transaction?.bill_id ?? null);
+  // The picked category's bills: active ones, plus the one already paid
+  const categoryBills = (bills.data ?? []).filter(
+    (b) => b.category_id === categoryId && (!b.archived || b.id === billId),
+  );
+  // A new category starts with no bill, or its only bill when it has just one
+  const pickCategory = (id: string) => {
+    setCategoryId(id);
+    const own = (bills.data ?? []).filter((b) => b.category_id === id && !b.archived);
+    setBillId(own.length === 1 ? own[0].id : null);
+  };
   const [date, setDate] = React.useState(transaction?.date ?? defaultDateFor(month));
   const [payee, setPayee] = React.useState(transaction?.payee ?? '');
   const [note, setNote] = React.useState(transaction?.note ?? '');
@@ -79,6 +92,8 @@ function TransactionForm({ transaction, onDone }: { transaction?: Transaction; o
           amount_cents: cents,
           category_id: categoryId,
           card_id: cardId,
+          // Only a bill of the category picked, and only for spending
+          bill_id: kind === 'expense' && categoryBills.some((b) => b.id === billId) ? billId : null,
           payee: payee.trim() || null,
           note: note.trim() || null,
         },
@@ -172,9 +187,15 @@ function TransactionForm({ transaction, onDone }: { transaction?: Transaction; o
           categories={categories.data ?? []}
           kind={kind}
           value={categoryId}
-          onChange={setCategoryId}
+          onChange={pickCategory}
         />
       </Field>
+
+      {kind === 'expense' && categoryOfKind && categoryBills.length > 0 && (
+        <Field label="Bill">
+          <BillPicker bills={categoryBills} value={billId} onChange={setBillId} />
+        </Field>
+      )}
 
       {/* Only once there are cards to pick from (or this one already has one) */}
       {((cards.data ?? []).some((c) => !c.archived) || cardId) && (

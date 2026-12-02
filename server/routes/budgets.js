@@ -8,9 +8,13 @@ const router = express.Router();
 // happened. A category is on the plan once it has a budgets row for the month,
 // even at zero. One that's off the plan still shows if it has activity that
 // month, so the totals add up; in_plan tells the two apart.
+//
+// Each line carries its category's bills: the active ones, plus archived ones
+// that were paid this month. paid_cents is what the month's transactions paid
+// toward each.
 const linesFor = async (month) => {
   const { rows } = await pool.query(
-    `SELECT c.id AS category_id, c.name, c.kind, c.color, c.due_day, c.pay_date, c.paycheck_cents,
+    `SELECT c.id AS category_id, c.name, c.kind, c.color, c.pay_date, c.paycheck_cents,
             coalesce(b.planned_cents, 0) AS planned_cents,
             coalesce(a.actual_cents, 0) AS actual_cents,
             b.category_id IS NOT NULL AS in_plan
@@ -26,7 +30,21 @@ const linesFor = async (month) => {
      ORDER BY c.kind DESC, c.sort_order, c.name`,
     [monthStart(month)],
   );
-  return rows;
+  const { rows: bills } = await pool.query(
+    `SELECT b.id, b.name, b.category_id, b.amount_cents, b.due_day, b.archived,
+            coalesce(p.paid_cents, 0) AS paid_cents
+     FROM budget.bills b
+     LEFT JOIN (
+       SELECT bill_id, sum(amount_cents)::int AS paid_cents
+       FROM budget.transactions
+       WHERE bill_id IS NOT NULL AND date >= $1::date AND date < ($1::date + interval '1 month')
+       GROUP BY bill_id
+     ) p ON p.bill_id = b.id
+     WHERE NOT b.archived OR p.paid_cents IS NOT NULL
+     ORDER BY b.due_day, b.sort_order, b.name`,
+    [monthStart(month)],
+  );
+  return rows.map((l) => ({ ...l, bills: bills.filter((b) => b.category_id === l.category_id) }));
 };
 
 router.get('/budgets/:month', async (req, res) => {

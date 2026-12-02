@@ -1,9 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import type { Month } from '@/lib/month';
-import { withPaycheckIncome } from '@/lib/schedule';
+import { withBillPlans, withPaycheckIncome } from '@/lib/schedule';
 import { cardCash } from '@/lib/statements';
 import type {
+  Bill,
   BudgetLine,
   CardActivityRow,
   CardSpendingRow,
@@ -19,6 +20,7 @@ import type {
 export const keys = {
   categories: ['categories'] as const,
   cards: ['cards'] as const,
+  bills: ['bills'] as const,
   cardSpending: (month: Month) => ['reports', 'cards', month] as const,
   cardActivity: (month: Month) => ['reports', 'card-activity', month] as const,
   transactions: (month: Month) => ['transactions', month] as const,
@@ -40,9 +42,13 @@ export const useBudget = (month: Month) =>
   useQuery({
     queryKey: keys.budget(month),
     queryFn: () => api<BudgetLine[]>(`/budgets/${month}`),
-    // Income with a paycheck amount and no typed-in plan expects paycheck x paydays
-    select: (lines) => withPaycheckIncome(lines, month),
+    // With no typed-in plan, income with a paycheck amount expects paycheck x
+    // paydays, and spending with bills expects what its bills cost
+    select: (lines) => withBillPlans(withPaycheckIncome(lines, month)),
   });
+
+export const useBills = () =>
+  useQuery({ queryKey: keys.bills, queryFn: () => api<Bill[]>('/bills') });
 
 export const useCards = () =>
   useQuery({ queryKey: keys.cards, queryFn: () => api<CreditCard[]>('/cards') });
@@ -98,6 +104,7 @@ const useInvalidateMoney = () => {
       qc.invalidateQueries({ queryKey: ['reports'] }),
       qc.invalidateQueries({ queryKey: keys.categories }),
       qc.invalidateQueries({ queryKey: keys.cards }),
+      qc.invalidateQueries({ queryKey: keys.bills }),
     ]);
 };
 
@@ -179,6 +186,7 @@ const useInvalidateCategories = () => {
   return () =>
     Promise.all([
       qc.invalidateQueries({ queryKey: keys.categories }),
+      qc.invalidateQueries({ queryKey: keys.bills }),
       qc.invalidateQueries({ queryKey: ['budget'] }),
       qc.invalidateQueries({ queryKey: ['transactions'] }),
       qc.invalidateQueries({ queryKey: ['reports'] }),
@@ -190,7 +198,7 @@ export function useCreateCategory() {
   return useMutation({
     mutationFn: (
       input: { name: string; kind: CategoryKind; color: string } & Partial<
-        Pick<Category, 'due_day' | 'pay_date' | 'paycheck_cents'>
+        Pick<Category, 'pay_date' | 'paycheck_cents'>
       >,
     ) =>
       api<Category>('/categories', { method: 'POST', body: input }),
@@ -205,7 +213,7 @@ export function useUpdateCategory() {
       id,
       ...patch
     }: { id: string } & Partial<
-      Pick<Category, 'name' | 'color' | 'archived' | 'sort_order' | 'due_day' | 'pay_date' | 'paycheck_cents'>
+      Pick<Category, 'name' | 'color' | 'archived' | 'sort_order' | 'pay_date' | 'paycheck_cents'>
     >) =>
       api<Category>(`/categories/${id}`, { method: 'PATCH', body: patch }),
     onSuccess: invalidate,
@@ -300,6 +308,65 @@ export function useReorderCards() {
       return { previous };
     },
     onError: (_err, _ids, ctx) => qc.setQueryData(keys.cards, ctx?.previous),
+    onSettled: invalidate,
+  });
+}
+
+// Bills: a change shows up in the month's plan, the paycheck plan and on transactions
+const useInvalidateBills = () => {
+  const qc = useQueryClient();
+  return () =>
+    Promise.all([
+      qc.invalidateQueries({ queryKey: keys.bills }),
+      qc.invalidateQueries({ queryKey: ['budget'] }),
+      qc.invalidateQueries({ queryKey: ['transactions'] }),
+      qc.invalidateQueries({ queryKey: ['reports'] }),
+    ]);
+};
+
+type BillFields = Pick<Bill, 'name' | 'category_id' | 'amount_cents' | 'due_day'>;
+
+export function useCreateBill() {
+  const invalidate = useInvalidateBills();
+  return useMutation({
+    mutationFn: (input: BillFields) => api<Bill>('/bills', { method: 'POST', body: input }),
+    onSuccess: invalidate,
+  });
+}
+
+export function useUpdateBill() {
+  const invalidate = useInvalidateBills();
+  return useMutation({
+    mutationFn: ({ id, ...patch }: { id: string } & Partial<BillFields & Pick<Bill, 'archived'>>) =>
+      api<Bill>(`/bills/${id}`, { method: 'PATCH', body: patch }),
+    onSuccess: invalidate,
+  });
+}
+
+export function useDeleteBill() {
+  const invalidate = useInvalidateBills();
+  return useMutation({
+    mutationFn: (id: string) => api<void>(`/bills/${id}`, { method: 'DELETE' }),
+    onSuccess: invalidate,
+  });
+}
+
+// Same as useReorderCategories: shows the new order right away, rolls back on failure
+export function useReorderBills() {
+  const qc = useQueryClient();
+  const invalidate = useInvalidateBills();
+  return useMutation({
+    mutationFn: (ids: string[]) => api<Bill[]>('/bills/order', { method: 'PUT', body: { ids } }),
+    onMutate: async (ids) => {
+      await qc.cancelQueries({ queryKey: keys.bills });
+      const previous = qc.getQueryData<Bill[]>(keys.bills);
+      const position = new Map(ids.map((id, i) => [id, i]));
+      qc.setQueryData<Bill[]>(keys.bills, (list) =>
+        list?.map((b) => (position.has(b.id) ? { ...b, sort_order: position.get(b.id)! } : b)),
+      );
+      return { previous };
+    },
+    onError: (_err, _ids, ctx) => qc.setQueryData(keys.bills, ctx?.previous),
     onSettled: invalidate,
   });
 }

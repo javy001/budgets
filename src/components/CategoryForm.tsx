@@ -7,7 +7,7 @@ import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { categoryPalette } from '@/lib/category';
 import { centsToInput, parseDollarsToCents } from '@/lib/money';
 import { dayLabel, today } from '@/lib/month';
-import { nextPayday, ordinal } from '@/lib/schedule';
+import { nextPayday } from '@/lib/schedule';
 import { useAmountField } from '../hooks/useAmountField';
 import { useCreateCategory, useDeleteCategory, useUpdateCategory } from '../hooks/useBudgetData';
 import type { Category, CategoryKind } from '../types';
@@ -15,7 +15,8 @@ import { ColorWheel } from './ColorWheel';
 import { DatePicker } from './DatePicker';
 import { Field } from './Field';
 
-// Add a category (category = null) or edit one: name, type, due day or payday, color.
+// Add a category (category = null) or edit one: name, type, payday for income, color.
+// Bills are their own thing (BillForm), paid from a spending category.
 // Used on the Categories page and from the phone's "+" button.
 export function CategoryForm({ category, onDone }: { category: Category | null; onDone: () => void }) {
   const create = useCreateCategory();
@@ -24,7 +25,6 @@ export function CategoryForm({ category, onDone }: { category: Category | null; 
   const [name, setName] = React.useState(category?.name ?? '');
   const [kind, setKind] = React.useState<CategoryKind>(category?.kind ?? 'expense');
   const [color, setColor] = React.useState(category?.color ?? categoryPalette[0]);
-  const [dueDay, setDueDay] = React.useState(category?.due_day ? String(category.due_day) : '');
   const [payDate, setPayDate] = React.useState(category?.pay_date ?? '');
   const [paycheck, setPaycheck] = React.useState(
     category?.paycheck_cents ? centsToInput(category.paycheck_cents) : '',
@@ -35,22 +35,15 @@ export function CategoryForm({ category, onDone }: { category: Category | null; 
     paycheck.trim() && (paycheckCents === null || paycheckCents === 0) ? 'Enter an amount, like 2600' : undefined;
   const [submitted, setSubmitted] = React.useState(false);
   const nameError = name.trim() ? undefined : 'Give it a name';
-  const dueDayNumber = dueDay.trim() ? Number(dueDay) : null;
-  const dueDayError =
-    dueDayNumber === null || (Number.isInteger(dueDayNumber) && dueDayNumber >= 1 && dueDayNumber <= 31)
-      ? undefined
-      : 'Pick a day from 1 to 31';
   const fail = (err: Error) => toast.error(err.message);
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     setSubmitted(true);
-    if (nameError || dueDayError || (kind === 'income' && payDate && paycheckError)) return;
-    // Only the field for this kind is sent; the other stays empty
+    if (nameError || (kind === 'income' && payDate && paycheckError)) return;
+    // Only income has a schedule
     const schedule =
-      kind === 'expense'
-        ? { due_day: dueDayNumber }
-        : { pay_date: payDate || null, paycheck_cents: payDate ? paycheckCents || null : null };
+      kind === 'expense' ? {} : { pay_date: payDate || null, paycheck_cents: payDate ? paycheckCents || null : null };
     if (category) {
       update.mutate(
         { id: category.id, name: name.trim(), color, ...schedule },
@@ -130,29 +123,7 @@ export function CategoryForm({ category, onDone }: { category: Category | null; 
         </Field>
       )}
 
-      {kind === 'expense' ? (
-        <Field label="Due day (bills only)" htmlFor="cat-due-day" error={submitted ? dueDayError : undefined}>
-          <div className="flex items-center gap-3">
-            <Input
-              id="cat-due-day"
-              inputMode="numeric"
-              placeholder="—"
-              value={dueDay}
-              maxLength={2}
-              autoComplete="off"
-              onChange={(e) => setDueDay(e.target.value.replace(/\D/g, ''))}
-              aria-invalid={submitted && !!dueDayError}
-              aria-describedby="cat-due-day-hint"
-              className="w-20 text-center tabular"
-            />
-            <span id="cat-due-day-hint" className="text-[13px] text-muted-foreground">
-              {dueDayNumber && !dueDayError
-                ? `Due on the ${ordinal(dueDayNumber)} of each month${dueDayNumber > 28 ? ' (or the last day)' : ''}`
-                : 'Day of the month it’s due. Leave blank if it’s not a bill.'}
-            </span>
-          </div>
-        </Field>
-      ) : (
+      {kind === 'income' && (
         <Field label="Payday (every two weeks)" htmlFor="cat-pay-date">
           <div className="flex items-center gap-2">
             <DatePicker id="cat-pay-date" value={payDate} onChange={setPayDate} className="flex-1" />

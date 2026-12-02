@@ -109,10 +109,10 @@ export function owedOn(cards: CardBilling[], activity: CardActivityRow[], day: s
 export interface CardCash {
   owed_at_start_cents: number; // on cards before the 1st, paid on the 1st or later
   payments: Statement[]; // card payments due this month
-  // This month's spending on billed cards, per category: paid by a later card payment
-  on_cards: Map<string, { cents: number; card: string }>;
+  // This month's bill payments on billed cards, per bill: paid by a later card payment
+  bills_on_cards: Map<string, { cents: number; card: string }>;
   // This month's spending with no card or on a card without billing days: cash on the day
-  cash: { date: string; category_id: string; total_cents: number }[];
+  cash: { date: string; category_id: string; bill_id: string | null; total_cents: number }[];
 }
 
 // Undefined when no card has its billing days set: every charge is cash on the day
@@ -126,16 +126,17 @@ export function cardCash(
   const byId = new Map(billed.map((c) => [c.id, c]));
   const inMonth = activity.filter((a) => monthOf(a.date) === month);
 
-  const on_cards = new Map<string, { cents: number; card: string }>();
+  const bills_on_cards = new Map<string, { cents: number; card: string }>();
   const cash: CardCash['cash'] = [];
   for (const a of inMonth) {
     const card = a.card_id ? byId.get(a.card_id) : undefined;
     if (!card) {
-      cash.push({ date: a.date, category_id: a.category_id, total_cents: a.total_cents });
+      cash.push({ date: a.date, category_id: a.category_id, bill_id: a.bill_id, total_cents: a.total_cents });
       continue;
     }
-    const prev = on_cards.get(a.category_id);
-    on_cards.set(a.category_id, {
+    if (!a.bill_id) continue;
+    const prev = bills_on_cards.get(a.bill_id);
+    bills_on_cards.set(a.bill_id, {
       cents: (prev?.cents ?? 0) + a.total_cents,
       card: prev?.card ?? card.name,
     });
@@ -146,7 +147,7 @@ export function cardCash(
     payments: billed
       .flatMap((c) => statementsDueIn(c, activity, month))
       .toSorted((a, b) => a.due.localeCompare(b.due) || a.name.localeCompare(b.name)),
-    on_cards,
+    bills_on_cards,
     cash,
   };
 }

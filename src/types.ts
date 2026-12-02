@@ -9,7 +9,6 @@ export interface Category {
   color: string; // '#rrggbb'
   archived: boolean;
   sort_order: number;
-  due_day: number | null; // spending: a bill due this day each month
   pay_date: string | null; // income: a payday; repeats every two weeks
   paycheck_cents: number | null; // income: what each of those paychecks brings in
   last_used: string | null; // ISO timestamp of the newest transaction
@@ -29,10 +28,36 @@ export interface CreditCard {
   in_use: boolean; // has transactions, so it can be archived but not deleted
 }
 
-// Spending on one day, on one card (null: cash or debit), in one category
+// A bill due on the same day each month, paid from a spending category.
+// Several bills can share a category.
+export interface Bill {
+  id: string;
+  name: string;
+  category_id: string;
+  amount_cents: number | null; // what it usually costs; null when it varies
+  due_day: number; // 1-31; past a month's end it falls on the last day
+  archived: boolean;
+  sort_order: number;
+  in_use: boolean; // transactions paid it, so it can be archived but not deleted
+}
+
+// A bill as it stands in one month: what that month's transactions paid toward it
+export interface MonthBill {
+  id: string;
+  name: string;
+  category_id: string;
+  amount_cents: number | null;
+  due_day: number;
+  archived: boolean;
+  paid_cents: number;
+}
+
+// Spending on one day, on one card (null: cash or debit), in one category,
+// toward one bill (null: no bill)
 export interface CardActivityRow {
   card_id: string | null;
   category_id: string;
+  bill_id: string | null;
   date: string;
   total_cents: number;
 }
@@ -45,6 +70,8 @@ export interface Transaction {
   card_id: string | null; // null: no card (cash or debit)
   card_name: string | null;
   card_color: string | null;
+  bill_id: string | null; // the bill it paid, one of its category's
+  bill_name: string | null;
   payee: string | null;
   note: string | null;
   created_at: string;
@@ -58,6 +85,7 @@ export interface TransactionInput {
   amount_cents: number;
   category_id: string;
   card_id: string | null;
+  bill_id: string | null;
   payee: string | null;
   note: string | null;
 }
@@ -68,15 +96,17 @@ export interface BudgetLine {
   name: string;
   kind: CategoryKind;
   color: string;
-  due_day: number | null;
   pay_date: string | null;
   paycheck_cents: number | null;
+  bills: MonthBill[]; // the category's bills this month (spending only)
   planned_cents: number;
   actual_cents: number;
   // On the month's plan. False: off the plan, shown only for its transactions
   in_plan: boolean;
   // Client-side: no plan was typed in, so planned_cents is paychecks x paydays
   planned_from_paychecks?: boolean;
+  // Client-side: no plan was typed in, so planned_cents is its bills' amounts
+  planned_from_bills?: boolean;
 }
 
 // One card's spending in one category for a month; card_id null is no card

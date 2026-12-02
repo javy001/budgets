@@ -59,7 +59,8 @@ export function TransactionsPage() {
         tx.payee?.toLowerCase().includes(q) ||
         tx.note?.toLowerCase().includes(q) ||
         tx.category_name.toLowerCase().includes(q) ||
-        tx.card_name?.toLowerCase().includes(q)),
+        tx.card_name?.toLowerCase().includes(q) ||
+        tx.bill_name?.toLowerCase().includes(q)),
   );
   const totalIn = all.filter((t) => t.category_kind === 'income').reduce((a, t) => a + t.amount_cents, 0);
   const totalOut = all.filter((t) => t.category_kind === 'expense').reduce((a, t) => a + t.amount_cents, 0);
@@ -193,6 +194,7 @@ export function TransactionsPage() {
                               <span className="truncate font-medium">{tx.payee ?? tx.category_name}</span>
                               <span className="truncate text-[13px] text-muted-foreground">
                                 {tx.category_name}
+                                {tx.bill_name ? ` · ${tx.bill_name} bill` : ''}
                                 {tx.card_name ? ` · ${tx.card_name}` : ''}
                                 {tx.note ? ` · ${tx.note}` : ''}
                               </span>
@@ -240,6 +242,9 @@ export function TransactionsPage() {
                           <span className="size-2 rounded-[2px]" style={swatchStyle(tx.category_color)} />
                           {tx.category_name}
                         </span>
+                        {tx.bill_name && (
+                          <span className="ml-2 text-[13px] text-muted-foreground">{tx.bill_name} bill</span>
+                        )}
                       </td>
                       <td className="px-4 py-2.5">
                         {tx.card_name ? (

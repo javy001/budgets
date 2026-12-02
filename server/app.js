@@ -1,6 +1,7 @@
 import express from 'express';
 import { toNodeHandler } from 'better-auth/node';
 import { auth, requireSession } from './auth.js';
+import billRouter from './routes/bills.js';
 import cardRouter from './routes/cards.js';
 import categoryRouter from './routes/categories.js';
 import transactionRouter from './routes/transactions.js';
@@ -20,6 +21,7 @@ app.use(express.json());
 app.use('/api', requireSession);
 app.use('/api', categoryRouter);
 app.use('/api', cardRouter);
+app.use('/api', billRouter);
 app.use('/api', transactionRouter);
 app.use('/api', budgetRouter);
 app.use('/api', reportRouter);
