@@ -1,5 +1,6 @@
 import { addDays, differenceInCalendarDays, endOfMonth, format, getDaysInMonth, parse } from 'date-fns';
 import type { Month } from './month';
+import type { CardCash, Statement } from './statements';
 
 // Bills are due on a day of the month; paydays repeat every two weeks.
 // Dates are 'YYYY-MM-DD' strings, like everywhere else.
@@ -103,6 +104,9 @@ export interface PeriodBill {
   date: string;
   amount_cents: number;
   paid: boolean;
+  // Charged to a billed card this month: that part is paid with the card, later
+  card?: string;
+  cash_cents: number; // what leaves the bank on the due date
 }
 
 // The stretch from one payday to the day before the next
@@ -115,20 +119,36 @@ export interface PayPeriod {
   opening_cents: number; // left from earlier (the carry-over, for the first period)
   income: PeriodIncome[];
   bills: PeriodBill[];
-  everyday_cents: number; // this period's share of spending with no due day
-  closing_cents: number; // opening + income - bills - everyday; negative is short
+  card_payments: Statement[]; // card statements due in the period
+  // Spending with no due day: this period's share of the plan, or with card
+  // billing set up, what was spent in cash on these days
+  everyday_cents: number;
+  closing_cents: number; // opening + income - bills - card payments - everyday; negative is short
 }
 
 export interface PaycheckPlan {
   periods: PayPeriod[];
-  // Planned spending with no due day, spread over the month by days
+  // Planned spending with no due day, spread over the month by days. Empty in
+  // cash mode, where that spending goes on cards.
   everyday: { name: string; planned_cents: number }[];
+  // Card billing is set up: card spending leaves the bank with the card payment
+  cash: boolean;
 }
 
 // The month cut at each payday. Bills land in the period their due date falls
 // in; everyday spending is shared out by the days in each period; whatever a
 // period doesn't use carries into the next. Undefined with no paydays.
-export function paycheckPlan(month: Month, lines: ScheduledLine[], carryover = 0): PaycheckPlan | undefined {
+//
+// With card billing (`cards`), it follows cash instead: card statements are
+// paid on their due dates, what was owed on cards at the start is part of the
+// opening balance, spending on billed cards waits for its card payment, and
+// cash spending comes out on the day it happened.
+export function paycheckPlan(
+  month: Month,
+  lines: ScheduledLine[],
+  carryover = 0,
+  cards?: CardCash,
+): PaycheckPlan | undefined {
   const scheduled = lines.filter((l) => l.kind === 'income' && l.in_plan !== false && l.pay_date);
   const paydays = scheduled.flatMap((l) => paydaysIn(month, l.pay_date!));
   if (paydays.length === 0) return undefined;
@@ -146,6 +166,7 @@ export function paycheckPlan(month: Month, lines: ScheduledLine[], carryover = 0
       opening_cents: 0,
       income: [],
       bills: [],
+      card_payments: [],
       everyday_cents: 0,
       closing_cents: 0,
     };
@@ -170,36 +191,63 @@ export function paycheckPlan(month: Month, lines: ScheduledLine[], carryover = 0
       const date = dueDateIn(month, l.due_day);
       const amount = l.planned_cents > 0 ? l.planned_cents : l.actual_cents;
       const paid = l.planned_cents > 0 ? l.actual_cents >= l.planned_cents : l.actual_cents > 0;
-      periodOf(date).bills.push({ ...base, date, amount_cents: amount, paid });
+      const onCard = cards?.on_cards.get(l.category_id);
+      periodOf(date).bills.push({
+        ...base,
+        date,
+        amount_cents: amount,
+        paid,
+        card: onCard?.card,
+        cash_cents: Math.max(0, amount - (onCard?.cents ?? 0)),
+      });
     }
   }
+  for (const s of cards?.payments ?? []) periodOf(s.due).card_payments.push(s);
 
+  const opening = carryover + (cards?.owed_at_start_cents ?? 0);
   // Days before the first payday with nothing due and nothing carried in join
   // the first pay period instead of standing alone
-  if (periods[0].beforeFirstPayday && periods[0].bills.length === 0 && periods[0].income.length === 0 && carryover === 0) {
+  const [head] = periods;
+  if (
+    head.beforeFirstPayday &&
+    head.bills.length === 0 &&
+    head.income.length === 0 &&
+    head.card_payments.length === 0 &&
+    opening === 0
+  ) {
     const [empty, next] = periods.splice(0, 2);
     periods.unshift({ ...next, start: empty.start, days: empty.days + next.days });
   }
 
-  const everyday = lines
-    .filter((l) => l.kind === 'expense' && !l.due_day && l.planned_cents > 0)
-    .map((l) => ({ name: l.name, planned_cents: l.planned_cents }));
-  const shares = split(
-    everyday.reduce((a, e) => a + e.planned_cents, 0),
-    periods.map((p) => p.days),
-  );
+  let everyday: PaycheckPlan['everyday'] = [];
+  if (cards) {
+    // Cash spending outside the bills, on the day it happened
+    const bills = new Set(lines.filter((l) => l.kind === 'expense' && l.due_day).map((l) => l.category_id));
+    for (const c of cards.cash) {
+      if (!bills.has(c.category_id)) periodOf(c.date).everyday_cents += c.total_cents;
+    }
+  } else {
+    everyday = lines
+      .filter((l) => l.kind === 'expense' && !l.due_day && l.planned_cents > 0)
+      .map((l) => ({ name: l.name, planned_cents: l.planned_cents }));
+    const shares = split(
+      everyday.reduce((a, e) => a + e.planned_cents, 0),
+      periods.map((p) => p.days),
+    );
+    periods.forEach((p, i) => (p.everyday_cents = shares[i]));
+  }
 
-  let balance = carryover;
-  periods.forEach((p, i) => {
+  let balance = opening;
+  for (const p of periods) {
     p.bills.sort((a, b) => a.date.localeCompare(b.date) || a.name.localeCompare(b.name));
     p.income.sort((a, b) => a.date.localeCompare(b.date) || a.name.localeCompare(b.name));
-    p.everyday_cents = shares[i];
     p.opening_cents = balance;
     balance +=
       p.income.reduce((a, x) => a + x.amount_cents, 0) -
-      p.bills.reduce((a, b) => a + b.amount_cents, 0) -
+      p.bills.reduce((a, b) => a + b.cash_cents, 0) -
+      p.card_payments.reduce((a, s) => a + s.amount_cents, 0) -
       p.everyday_cents;
     p.closing_cents = balance;
-  });
-  return { periods, everyday };
+  }
+  return { periods, everyday, cash: !!cards };
 }

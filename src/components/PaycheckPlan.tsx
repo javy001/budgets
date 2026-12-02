@@ -1,9 +1,10 @@
-import { Check } from 'lucide-react';
-import { swatchStyle } from '@/lib/category';
+import { Check, CreditCard as CardIcon } from 'lucide-react';
+import { categoryColor, swatchStyle } from '@/lib/category';
 import { formatCents } from '@/lib/money';
-import { dayLabel, shortDayLabel, type Month } from '@/lib/month';
+import { dayLabel, shortDayLabel, today, type Month } from '@/lib/month';
 import { paycheckPlan, type PayPeriod } from '@/lib/schedule';
 import { cn } from '@/lib/utils';
+import { useCardCash } from '../hooks/useBudgetData';
 import type { BudgetLine } from '../types';
 import { Card, EmptyState } from './Card';
 
@@ -21,7 +22,8 @@ export function PaycheckPlan({
   lines: BudgetLine[];
   carryover: number;
 }) {
-  const plan = paycheckPlan(month, lines, carryover);
+  const cardCash = useCardCash(month);
+  const plan = paycheckPlan(month, lines, carryover, cardCash.data);
   const noPaycheckAmount = lines.some(
     (l) => l.kind === 'income' && l.pay_date && !l.paycheck_cents && l.planned_cents === 0,
   );
@@ -29,9 +31,13 @@ export function PaycheckPlan({
   return (
     <Card title="Paycheck plan">
       <p className="m-0 px-4 pt-1 text-sm text-muted-foreground md:px-6">
-        Each paycheck against the bills due before the next one.
+        {plan?.cash
+          ? 'The cash in your accounts: each paycheck against the bills and card payments due before the next one.'
+          : 'Each paycheck against the bills due before the next one.'}
       </p>
-      {!plan ? (
+      {cardCash.isPending ? (
+        <div aria-busy="true" className="mt-3 h-24 animate-pulse border-t bg-muted/60" />
+      ) : !plan ? (
         <EmptyState title="No paydays this month">
           Give an income category a payday on the Categories page, then its amount per paycheck on the Budget
           page.
@@ -45,9 +51,16 @@ export function PaycheckPlan({
           )}
           <ol className="m-0 mt-3 flex list-none flex-col p-0">
             {plan.periods.map((p, i) => (
-              <Period key={p.start} period={p} last={i === plan.periods.length - 1} />
+              <Period key={p.start} period={p} last={i === plan.periods.length - 1} cash={plan.cash} />
             ))}
           </ol>
+          {plan.cash && (
+            <p className="m-0 border-t px-4 py-3 text-[13px] text-muted-foreground md:px-6">
+              <span className="font-medium text-foreground">Cards</span> are paid in full on their due dates,
+              so card spending leaves your accounts with a later card payment. The money for card bills not yet
+              due is part of what’s carried in. Cash and debit spending comes out on the day.
+            </p>
+          )}
           {plan.everyday.length > 0 && (
             <p className="m-0 border-t px-4 py-3 text-[13px] text-muted-foreground md:px-6">
               <span className="font-medium text-foreground">Everyday spending</span> is planned spending with no
@@ -61,7 +74,7 @@ export function PaycheckPlan({
   );
 }
 
-function Period({ period: p, last }: { period: PayPeriod; last: boolean }) {
+function Period({ period: p, last, cash }: { period: PayPeriod; last: boolean; cash: boolean }) {
   const short = p.closing_cents < 0;
   const range = `${shortDayLabel(p.start)} – ${shortDayLabel(p.end)}`;
   return (
@@ -80,7 +93,13 @@ function Period({ period: p, last }: { period: PayPeriod; last: boolean }) {
       <ul className="m-0 list-none px-4 py-1 md:px-6">
         {p.opening_cents !== 0 && (
           <Row
-            label={p.beforeFirstPayday || p.income.length === 0 ? 'Carried in' : 'Left from before'}
+            label={
+              p.beforeFirstPayday || p.income.length === 0
+                ? cash
+                  ? 'Cash carried in'
+                  : 'Carried in'
+                : 'Left from before'
+            }
             amount={signed(p.opening_cents)}
             muted
           />
@@ -101,13 +120,27 @@ function Period({ period: p, last }: { period: PayPeriod; last: boolean }) {
             key={b.category_id}
             color={b.color}
             label={b.name}
-            when={`Due ${dayLabel(b.date)}`}
-            amount={signed(-b.amount_cents)}
+            when={`Due ${dayLabel(b.date)}${b.card ? ` · charged to ${b.card}` : ''}`}
+            amount={b.card && b.cash_cents === 0 ? '—' : signed(-b.cash_cents)}
             done={b.paid ? 'Paid' : undefined}
           />
         ))}
+        {p.card_payments.map((s) => (
+          <Row
+            key={`${s.card_id}:${s.closes}`}
+            card={s.color}
+            label={`${s.name} payment`}
+            when={`Due ${dayLabel(s.due)} · ${today() <= s.closes ? 'so far, closes' : 'statement closed'} ${shortDayLabel(s.closes)}`}
+            amount={signed(-s.amount_cents)}
+          />
+        ))}
         {p.everyday_cents > 0 && (
-          <Row label="Everyday spending" when={`${p.days} days`} amount={signed(-p.everyday_cents)} muted />
+          <Row
+            label={cash ? 'Cash & debit spending' : 'Everyday spending'}
+            when={cash ? undefined : `${p.days} days`}
+            amount={signed(-p.everyday_cents)}
+            muted
+          />
         )}
         <li className="mt-1 flex items-baseline justify-between gap-3 border-t border-dashed py-2 text-sm font-semibold">
           <span>{last ? 'Left at month end' : 'Left before the next paycheck'}</span>
@@ -123,6 +156,7 @@ function Row({
   when,
   amount,
   color,
+  card,
   done,
   positive = false,
   muted = false,
@@ -131,13 +165,19 @@ function Row({
   when?: string;
   amount: string;
   color?: string;
+  card?: string | null; // a card payment: a card icon in the card's color
   done?: string;
   positive?: boolean;
   muted?: boolean;
 }) {
   return (
     <li className="flex items-center gap-3 py-2 text-sm">
-      {color ? (
+      {card !== undefined ? (
+        <CardIcon
+          className="-mx-px size-3 shrink-0 text-muted-foreground"
+          style={card ? { color: categoryColor(card) } : undefined}
+        />
+      ) : color ? (
         <span className="size-2.5 shrink-0 rounded-[3px]" style={swatchStyle(color)} />
       ) : (
         <span className="size-2.5 shrink-0" />

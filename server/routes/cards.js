@@ -1,12 +1,12 @@
 import express from 'express';
 import pool from '../db.js';
-import { PG_UNIQUE, cleanText, isColor, isMonth, isUuid, monthStart } from '../validation.js';
+import { PG_UNIQUE, cleanText, isColor, isDueDay, isMonth, isUuid, monthStart } from '../validation.js';
 
 const router = express.Router();
 
 // in_use: has transactions, so it can be archived but not deleted
 const SELECT = `
-  SELECT k.id, k.name, k.color, k.archived, k.sort_order,
+  SELECT k.id, k.name, k.color, k.archived, k.sort_order, k.statement_day, k.payment_day,
          (SELECT max(t.created_at) FROM budget.transactions t WHERE t.card_id = k.id) AS last_used,
          EXISTS (SELECT 1 FROM budget.transactions t WHERE t.card_id = k.id) AS in_use
   FROM budget.cards k`;
@@ -19,18 +19,24 @@ router.get('/cards', async (_req, res) => {
   res.json(rows);
 });
 
+// Statement and payment days come as a pair: both days, or both null
+const badBilling = (statement, payment) =>
+  !isDueDay(statement) || !isDueDay(payment) || (statement === null) !== (payment === null);
+const BILLING_ERROR = 'Give both the statement day and the payment day (1 to 31), or neither';
+
 router.post('/cards', async (req, res) => {
-  const { color = '#71717a' } = req.body;
+  const { color = '#71717a', statement_day = null, payment_day = null } = req.body;
   const name = cleanText(req.body.name);
   if (!name || name.length > 40 || !isColor(color)) {
     return res.status(400).json({ error: 'Name (up to 40 characters) and color are required' });
   }
+  if (badBilling(statement_day, payment_day)) return res.status(400).json({ error: BILLING_ERROR });
   try {
     const { rows } = await pool.query(
-      `INSERT INTO budget.cards (name, color, sort_order)
-       VALUES ($1, $2, (SELECT coalesce(max(sort_order) + 1, 0) FROM budget.cards))
+      `INSERT INTO budget.cards (name, color, statement_day, payment_day, sort_order)
+       VALUES ($1, $2, $3, $4, (SELECT coalesce(max(sort_order) + 1, 0) FROM budget.cards))
        RETURNING id`,
-      [name, color],
+      [name, color, statement_day, payment_day],
     );
     const { rows: created } = await pool.query(`${SELECT} WHERE k.id = $1`, [rows[0].id]);
     res.status(201).json(created[0]);
@@ -78,6 +84,14 @@ router.patch('/cards/:id', async (req, res) => {
   if (archived !== undefined) {
     if (typeof archived !== 'boolean') return res.status(400).json({ error: 'Invalid archived' });
     set('archived', archived);
+  }
+  const { statement_day, payment_day } = req.body;
+  if (statement_day !== undefined || payment_day !== undefined) {
+    if (badBilling(statement_day ?? null, payment_day ?? null)) {
+      return res.status(400).json({ error: BILLING_ERROR });
+    }
+    set('statement_day', statement_day ?? null);
+    set('payment_day', payment_day ?? null);
   }
   if (sets.length === 0) return res.status(400).json({ error: 'Nothing to update' });
   try {
@@ -127,6 +141,24 @@ router.get('/reports/cards', async (req, res) => {
      WHERE t.date >= $1::date AND t.date < ($1::date + interval '1 month')
      GROUP BY t.card_id, k.name, k.color, k.sort_order, c.id, c.name, c.color, c.sort_order
      ORDER BY k.sort_order NULLS LAST, k.name, c.sort_order, c.name`,
+    [monthStart(month)],
+  );
+  res.json(rows);
+});
+
+// GET /reports/card-activity?month=YYYY-MM: spending per day, card and category
+// from two months before `month` through its end, enough to cover every card
+// statement that's open or due in it. card_id is null for cash or debit.
+router.get('/reports/card-activity', async (req, res) => {
+  const { month } = req.query;
+  if (!isMonth(month)) return res.status(400).json({ error: 'month must be YYYY-MM' });
+  const { rows } = await pool.query(
+    `SELECT t.card_id, t.category_id, t.date, sum(t.amount_cents)::int AS total_cents
+     FROM budget.transactions t
+     JOIN budget.categories c ON c.id = t.category_id AND c.kind = 'expense'
+     WHERE t.date >= ($1::date - interval '2 months') AND t.date < ($1::date + interval '1 month')
+     GROUP BY t.card_id, t.category_id, t.date
+     ORDER BY t.date`,
     [monthStart(month)],
   );
   res.json(rows);

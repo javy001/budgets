@@ -25,6 +25,7 @@ import { PlanInput } from '../components/PlanInput';
 import {
   useAddToPlan,
   useBudget,
+  useCardCash,
   useCarryover,
   useCategories,
   useCopyPlan,
@@ -41,6 +42,7 @@ export function BudgetPage() {
   const [month] = useMonth();
   const budget = useBudget(month);
   const carryover = useCarryover(month);
+  const cardCash = useCardCash(month);
   const [group] = useGroupBy();
   const setPlan = useSetPlan(month);
   const updateCategory = useUpdateCategory();
@@ -66,6 +68,8 @@ export function BudgetPage() {
   const assignedPct =
     t.available > 0 ? Math.round((t.planned / t.available) * 100) : t.planned > 0 ? 101 : 0;
   const monthName = monthLabel(month).split(' ')[0];
+  // Spent on cards before the 1st but not paid yet: counted as spent, still in the bank
+  const owedOnCards = cardCash.data?.owed_at_start_cents ?? 0;
   const previousName = monthLabel(previous).split(' ')[0];
 
   // Active categories of a kind that aren't on this month's plan yet
@@ -134,6 +138,15 @@ export function BudgetPage() {
           value={`${t.carryover < 0 ? '−' : t.carryover > 0 ? '+' : ''}${formatCents(Math.abs(t.carryover))}`}
           className={t.carryover < 0 ? 'text-over-text' : t.carryover > 0 ? 'text-income-text' : undefined}
         />
+        {owedOnCards > 0 && (
+          <>
+            <Summary label="Set aside for card bills" value={formatCents(owedOnCards)} />
+            <Summary
+              label={`Cash you should have on ${monthName} 1`}
+              value={`${t.carryover + owedOnCards < 0 ? '−' : ''}${formatCents(Math.abs(t.carryover + owedOnCards))}`}
+            />
+          </>
+        )}
         <Summary label="Planned spending" value={formatCents(t.planned)} />
         <Summary
           label={unassigned < 0 ? 'Planned past what’s available' : 'Not yet planned'}

@@ -23,8 +23,18 @@ export interface CreditCard {
   color: string; // '#rrggbb'
   archived: boolean;
   sort_order: number;
+  statement_day: number | null; // the statement closes this day each month
+  payment_day: number | null; // and is due on the first of these days after it
   last_used: string | null;
   in_use: boolean; // has transactions, so it can be archived but not deleted
+}
+
+// Spending on one day, on one card (null: cash or debit), in one category
+export interface CardActivityRow {
+  card_id: string | null;
+  category_id: string;
+  date: string;
+  total_cents: number;
 }
 
 export interface Transaction {

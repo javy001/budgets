@@ -2,8 +2,9 @@ import { CreditCard as CardIcon } from 'lucide-react';
 import { categoryColor, swatchStyle } from '@/lib/category';
 import { cardGroups } from '@/lib/cards';
 import { formatCents } from '@/lib/money';
-import type { Month } from '@/lib/month';
-import { useCardSpending } from '../hooks/useBudgetData';
+import { currentMonth, shortDayLabel, today, type Month } from '@/lib/month';
+import { cardStatus, hasBilling } from '@/lib/statements';
+import { useCardActivity, useCards, useCardSpending } from '../hooks/useBudgetData';
 import { Card, EmptyState } from './Card';
 import { GroupByToggle } from './GroupByToggle';
 
@@ -15,6 +16,7 @@ export function CardSpending({ month }: { month: Month }) {
 
   return (
     <Card title="Spending by card" action={<GroupByToggle />} className="overflow-hidden">
+      <CardBills />
       {report.isPending ? (
         <div aria-busy="true" className="mt-3 h-24 animate-pulse border-t bg-muted/60" />
       ) : report.isError ? (
@@ -62,4 +64,51 @@ export function CardSpending({ month }: { month: Month }) {
       )}
     </Card>
   );
+}
+
+// Where each card with billing days stands today: the closed statement still
+// to pay, what's been charged since, and the total owed
+function CardBills() {
+  const cards = useCards();
+  const now = currentMonth();
+  const activity = useCardActivity(now);
+  if (!cards.data || !activity.data) return null;
+  const day = today();
+  const rows = cards.data
+    .filter(hasBilling)
+    .map((c) => ({ card: c, status: cardStatus(c, activity.data, day) }))
+    .filter(({ card, status }) => !card.archived || status.owed_cents > 0);
+  if (rows.length === 0) return null;
+
+  return (
+    <section aria-label="Card bills" className="mx-4 mt-3 rounded-lg border md:mx-6">
+      <h3 className="m-0 px-3 pt-2.5 text-[13px] font-medium text-muted-foreground">Card bills as of today</h3>
+      <ul className="m-0 list-none p-0">
+        {rows.map(({ card, status: { statement, open, owed_cents } }) => (
+          <li key={card.id} className="flex items-center gap-3 px-3 py-2.5 text-sm not-first:border-t">
+            <CardIcon className="size-4 shrink-0" style={{ color: categoryColor(card.color) }} />
+            <span className="flex min-w-0 flex-1 flex-col">
+              <span className="truncate font-medium">{card.name}</span>
+              <span className="text-[13px] text-muted-foreground">
+                {statement && `Statement ${formatCents(statement.amount_cents)} due ${shortDayLabel(statement.due)} · `}
+                {formatCents(open.amount_cents)} since {shortDayLabel(prevDay(open.opens))}, due{' '}
+                {shortDayLabel(open.due)}
+              </span>
+            </span>
+            <span className="flex shrink-0 flex-col items-end">
+              <span className="font-semibold tabular">{formatCents(owed_cents)}</span>
+              <span className="text-xs text-muted-foreground">owed</span>
+            </span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+// 'YYYY-MM-DD' of the day before: when the previous statement closed
+function prevDay(date: string) {
+  const d = new Date(`${date}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() - 1);
+  return d.toISOString().slice(0, 10);
 }

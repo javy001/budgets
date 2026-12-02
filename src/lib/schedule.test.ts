@@ -117,4 +117,48 @@ describe('paycheckPlan', () => {
       closing_cents: 50000,
     });
   });
+  it('follows cash with card billing: card payments on their due dates, card spending later', () => {
+    const groceries = { ...base, category_id: 'food', name: 'Groceries', kind: 'expense' as const, planned_cents: 62000 };
+    const plan = paycheckPlan(
+      '2026-12',
+      [{ ...salary, planned_cents: 520000 }, bill('Phone', 8, 9000, 9000), bill('Rent', 1, 150000), groceries],
+      100000,
+      {
+        owed_at_start_cents: 80000,
+        payments: [
+          {
+            card_id: 'amex',
+            name: 'Amex',
+            color: '#000000',
+            opens: '2026-10-21',
+            closes: '2026-11-20',
+            due: '2026-12-14',
+            amount_cents: 80000,
+          },
+        ],
+        // The phone bill went on the Amex; so did some groceries
+        on_cards: new Map([
+          ['Phone', { cents: 9000, card: 'Amex' }],
+          ['food', { cents: 30000, card: 'Amex' }],
+        ]),
+        cash: [
+          { date: '2026-12-02', category_id: 'food', total_cents: 1500 },
+          { date: '2026-12-20', category_id: 'Rent', total_cents: 150000 },
+        ],
+      },
+    )!;
+    expect(plan.cash).toBe(true);
+    expect(plan.everyday).toEqual([]);
+    const [first, second, third] = plan.periods;
+    // What was owed on cards on the 1st is still in the bank
+    expect(first).toMatchObject({ opening_cents: 180000, everyday_cents: 1500 });
+    expect(first.closing_cents).toBe(180000 - 150000 - 1500);
+    // The phone bill was charged to the card: it's paid with the card, later
+    expect(second.bills).toMatchObject([{ name: 'Phone', card: 'Amex', cash_cents: 0 }]);
+    expect(second.card_payments.map((s) => s.due)).toEqual(['2026-12-14']);
+    expect(second.everyday_cents).toBe(0);
+    expect(second.closing_cents).toBe(first.closing_cents + 260000 - 80000);
+    // Rent's cash payment is its bill, not everyday spending
+    expect(third.everyday_cents).toBe(0);
+  });
 });

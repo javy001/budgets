@@ -2,8 +2,10 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import type { Month } from '@/lib/month';
 import { withPaycheckIncome } from '@/lib/schedule';
+import { cardCash } from '@/lib/statements';
 import type {
   BudgetLine,
+  CardActivityRow,
   CardSpendingRow,
   Category,
   CreditCard,
@@ -18,6 +20,7 @@ export const keys = {
   categories: ['categories'] as const,
   cards: ['cards'] as const,
   cardSpending: (month: Month) => ['reports', 'cards', month] as const,
+  cardActivity: (month: Month) => ['reports', 'card-activity', month] as const,
   transactions: (month: Month) => ['transactions', month] as const,
   budget: (month: Month) => ['budget', month] as const,
   carryover: (month: Month) => ['carryover', month] as const,
@@ -50,6 +53,25 @@ export const useCardSpending = (month: Month) =>
     queryKey: keys.cardSpending(month),
     queryFn: () => api<CardSpendingRow[]>(`/reports/cards?month=${month}`),
   });
+
+// Daily spending per card and category, from two months before `month` through it
+export const useCardActivity = (month: Month) =>
+  useQuery({
+    queryKey: keys.cardActivity(month),
+    queryFn: () => api<CardActivityRow[]>(`/reports/card-activity?month=${month}`),
+  });
+
+// The month's cash with card bills taken into account. data is undefined while
+// loading, and also when no card has billing days (then charges are cash on the day).
+export function useCardCash(month: Month) {
+  const cards = useCards();
+  const activity = useCardActivity(month);
+  const isPending = cards.isPending || activity.isPending;
+  return {
+    isPending,
+    data: cards.data && activity.data ? cardCash(cards.data, activity.data, month) : undefined,
+  };
+}
 
 // Surplus (positive) or deficit (negative) carried in from earlier months
 export const useCarryover = (month: Month) =>
@@ -234,7 +256,7 @@ const useInvalidateCards = () => {
 export function useCreateCard() {
   const invalidate = useInvalidateCards();
   return useMutation({
-    mutationFn: (input: { name: string; color: string }) =>
+    mutationFn: (input: Pick<CreditCard, 'name' | 'color' | 'statement_day' | 'payment_day'>) =>
       api<CreditCard>('/cards', { method: 'POST', body: input }),
     onSuccess: invalidate,
   });
@@ -243,7 +265,12 @@ export function useCreateCard() {
 export function useUpdateCard() {
   const invalidate = useInvalidateCards();
   return useMutation({
-    mutationFn: ({ id, ...patch }: { id: string } & Partial<Pick<CreditCard, 'name' | 'color' | 'archived'>>) =>
+    mutationFn: ({
+      id,
+      ...patch
+    }: { id: string } & Partial<
+      Pick<CreditCard, 'name' | 'color' | 'archived' | 'statement_day' | 'payment_day'>
+    >) =>
       api<CreditCard>(`/cards/${id}`, { method: 'PATCH', body: patch }),
     onSuccess: invalidate,
   });
