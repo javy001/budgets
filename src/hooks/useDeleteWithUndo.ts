@@ -21,6 +21,7 @@ export function useDeleteWithUndo() {
                     date: tx.date,
                     amount_cents: tx.amount_cents,
                     category_id: tx.category_id,
+                    card_id: tx.card_id,
                     payee: tx.payee,
                     note: tx.note,
                   },

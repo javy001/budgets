@@ -4,7 +4,9 @@ import type { Month } from '@/lib/month';
 import { withPaycheckIncome } from '@/lib/schedule';
 import type {
   BudgetLine,
+  CardSpendingRow,
   Category,
+  CreditCard,
   CategoryKind,
   TrendReport,
   Transaction,
@@ -14,6 +16,8 @@ import type {
 // Query keys. Every write invalidates what it can affect.
 export const keys = {
   categories: ['categories'] as const,
+  cards: ['cards'] as const,
+  cardSpending: (month: Month) => ['reports', 'cards', month] as const,
   transactions: (month: Month) => ['transactions', month] as const,
   budget: (month: Month) => ['budget', month] as const,
   carryover: (month: Month) => ['carryover', month] as const,
@@ -35,6 +39,16 @@ export const useBudget = (month: Month) =>
     queryFn: () => api<BudgetLine[]>(`/budgets/${month}`),
     // Income with a paycheck amount and no typed-in plan expects paycheck x paydays
     select: (lines) => withPaycheckIncome(lines, month),
+  });
+
+export const useCards = () =>
+  useQuery({ queryKey: keys.cards, queryFn: () => api<CreditCard[]>('/cards') });
+
+// The month's spending per card and category
+export const useCardSpending = (month: Month) =>
+  useQuery({
+    queryKey: keys.cardSpending(month),
+    queryFn: () => api<CardSpendingRow[]>(`/reports/cards?month=${month}`),
   });
 
 // Surplus (positive) or deficit (negative) carried in from earlier months
@@ -61,6 +75,7 @@ const useInvalidateMoney = () => {
       qc.invalidateQueries({ queryKey: ['carryover'] }),
       qc.invalidateQueries({ queryKey: ['reports'] }),
       qc.invalidateQueries({ queryKey: keys.categories }),
+      qc.invalidateQueries({ queryKey: keys.cards }),
     ]);
 };
 
@@ -174,5 +189,62 @@ export function useDeleteCategory() {
   return useMutation({
     mutationFn: (id: string) => api<void>(`/categories/${id}`, { method: 'DELETE' }),
     onSuccess: invalidate,
+  });
+}
+
+// Cards: a change shows up on transactions and in the by-card report
+const useInvalidateCards = () => {
+  const qc = useQueryClient();
+  return () =>
+    Promise.all([
+      qc.invalidateQueries({ queryKey: keys.cards }),
+      qc.invalidateQueries({ queryKey: ['transactions'] }),
+      qc.invalidateQueries({ queryKey: ['reports'] }),
+    ]);
+};
+
+export function useCreateCard() {
+  const invalidate = useInvalidateCards();
+  return useMutation({
+    mutationFn: (input: { name: string; color: string }) =>
+      api<CreditCard>('/cards', { method: 'POST', body: input }),
+    onSuccess: invalidate,
+  });
+}
+
+export function useUpdateCard() {
+  const invalidate = useInvalidateCards();
+  return useMutation({
+    mutationFn: ({ id, ...patch }: { id: string } & Partial<Pick<CreditCard, 'name' | 'color' | 'archived'>>) =>
+      api<CreditCard>(`/cards/${id}`, { method: 'PATCH', body: patch }),
+    onSuccess: invalidate,
+  });
+}
+
+export function useDeleteCard() {
+  const invalidate = useInvalidateCards();
+  return useMutation({
+    mutationFn: (id: string) => api<void>(`/cards/${id}`, { method: 'DELETE' }),
+    onSuccess: invalidate,
+  });
+}
+
+// Same as useReorderCategories: shows the new order right away, rolls back on failure
+export function useReorderCards() {
+  const qc = useQueryClient();
+  const invalidate = useInvalidateCards();
+  return useMutation({
+    mutationFn: (ids: string[]) => api<CreditCard[]>('/cards/order', { method: 'PUT', body: { ids } }),
+    onMutate: async (ids) => {
+      await qc.cancelQueries({ queryKey: keys.cards });
+      const previous = qc.getQueryData<CreditCard[]>(keys.cards);
+      const position = new Map(ids.map((id, i) => [id, i]));
+      qc.setQueryData<CreditCard[]>(keys.cards, (list) =>
+        list?.map((c) => (position.has(c.id) ? { ...c, sort_order: position.get(c.id)! } : c)),
+      );
+      return { previous };
+    },
+    onError: (_err, _ids, ctx) => qc.setQueryData(keys.cards, ctx?.previous),
+    onSettled: invalidate,
   });
 }

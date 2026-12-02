@@ -1,6 +1,7 @@
 import express from 'express';
 import { toNodeHandler } from 'better-auth/node';
 import { auth, requireSession } from './auth.js';
+import cardRouter from './routes/cards.js';
 import categoryRouter from './routes/categories.js';
 import transactionRouter from './routes/transactions.js';
 import budgetRouter from './routes/budgets.js';
@@ -18,6 +19,7 @@ app.use(express.json());
 // Everything else under /api requires a signed-in, allowlisted user
 app.use('/api', requireSession);
 app.use('/api', categoryRouter);
+app.use('/api', cardRouter);
 app.use('/api', transactionRouter);
 app.use('/api', budgetRouter);
 app.use('/api', reportRouter);

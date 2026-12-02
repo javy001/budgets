@@ -7,10 +7,11 @@ import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { centsToInput, parseDollarsToCents } from '@/lib/money';
 import { defaultDateFor } from '@/lib/month';
 import { tapFeedback } from '@/lib/haptics';
-import { useCategories, useSaveTransaction } from '../hooks/useBudgetData';
+import { useCards, useCategories, useSaveTransaction } from '../hooks/useBudgetData';
 import { useDeleteWithUndo } from '../hooks/useDeleteWithUndo';
 import { useMonth } from '../hooks/useMonth';
 import type { CategoryKind, Transaction } from '../types';
+import { CardPicker } from './CardPicker';
 import { CategoryPicker } from './CategoryPicker';
 import { DatePicker } from './DatePicker';
 import { Field } from './Field';
@@ -39,6 +40,7 @@ export function TransactionSheet({ open, transaction, onClose }: Props) {
 function TransactionForm({ transaction, onDone }: { transaction?: Transaction; onDone: () => void }) {
   const [month] = useMonth();
   const categories = useCategories();
+  const cards = useCards();
   const save = useSaveTransaction();
   const deleteWithUndo = useDeleteWithUndo();
 
@@ -47,6 +49,7 @@ function TransactionForm({ transaction, onDone }: { transaction?: Transaction; o
     transaction ? centsToInput(transaction.amount_cents) : '',
   );
   const [categoryId, setCategoryId] = React.useState(transaction?.category_id ?? '');
+  const [cardId, setCardId] = React.useState<string | null>(transaction?.card_id ?? null);
   const [date, setDate] = React.useState(transaction?.date ?? defaultDateFor(month));
   const [payee, setPayee] = React.useState(transaction?.payee ?? '');
   const [note, setNote] = React.useState(transaction?.note ?? '');
@@ -68,6 +71,7 @@ function TransactionForm({ transaction, onDone }: { transaction?: Transaction; o
           date,
           amount_cents: cents,
           category_id: categoryId,
+          card_id: cardId,
           payee: payee.trim() || null,
           note: note.trim() || null,
         },
@@ -135,6 +139,13 @@ function TransactionForm({ transaction, onDone }: { transaction?: Transaction; o
           onChange={setCategoryId}
         />
       </Field>
+
+      {/* Only once there are cards to pick from (or this one already has one) */}
+      {((cards.data ?? []).some((c) => !c.archived) || cardId) && (
+        <Field label="Card">
+          <CardPicker cards={cards.data ?? []} value={cardId} onChange={setCardId} />
+        </Field>
+      )}
 
       <Field label="Date" htmlFor="tx-date">
         <DatePicker id="tx-date" value={date} onChange={setDate} />

@@ -15,7 +15,7 @@ import { dayLabel, monthLabel, shortDayLabel } from '@/lib/month';
 import { cn } from '@/lib/utils';
 import { Card, EmptyState } from '../components/Card';
 import { SwipeRow } from '../components/SwipeRow';
-import { useCategories, useTransactions } from '../hooks/useBudgetData';
+import { useCards, useCategories, useTransactions } from '../hooks/useBudgetData';
 import { useDeleteWithUndo } from '../hooks/useDeleteWithUndo';
 import { useMonth } from '../hooks/useMonth';
 import { useOpenTransactionSheet } from '../hooks/useTransactionSheet';
@@ -36,10 +36,13 @@ export function TransactionsPage() {
   const [month] = useMonth();
   const transactions = useTransactions(month);
   const categories = useCategories();
+  const cards = useCards();
   const openSheet = useOpenTransactionSheet();
   const deleteWithUndo = useDeleteWithUndo();
   const [flow, setFlow] = React.useState<Flow>('all');
   const [category, setCategory] = React.useState('any');
+  // 'any', 'none' (no card), or a card id
+  const [card, setCard] = React.useState('any');
   const [query, setQuery] = React.useState('');
 
   const all = transactions.data ?? [];
@@ -48,10 +51,12 @@ export function TransactionsPage() {
     (tx) =>
       (flow === 'all' || tx.category_kind === flow) &&
       (category === 'any' || tx.category_id === category) &&
+      (card === 'any' || (card === 'none' ? !tx.card_id : tx.card_id === card)) &&
       (!q ||
         tx.payee?.toLowerCase().includes(q) ||
         tx.note?.toLowerCase().includes(q) ||
-        tx.category_name.toLowerCase().includes(q)),
+        tx.category_name.toLowerCase().includes(q) ||
+        tx.card_name?.toLowerCase().includes(q)),
   );
   const totalIn = all.filter((t) => t.category_kind === 'income').reduce((a, t) => a + t.amount_cents, 0);
   const totalOut = all.filter((t) => t.category_kind === 'expense').reduce((a, t) => a + t.amount_cents, 0);
@@ -116,6 +121,23 @@ export function TransactionsPage() {
               ))}
             </SelectContent>
           </Select>
+          {(cards.data ?? []).length > 0 && (
+            <Select value={card} onValueChange={setCard}>
+              <SelectTrigger aria-label="Card" className="h-10! shrink-0 rounded-full bg-card md:h-9!">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="any">Any card</SelectItem>
+                <SelectItem value="none">No card</SelectItem>
+                {(cards.data ?? []).map((c) => (
+                  <SelectItem key={c.id} value={c.id}>
+                    <span className="size-2.5 rounded-[3px]" style={swatchStyle(c.color)} />
+                    {c.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
         </div>
       </div>
 
@@ -168,6 +190,7 @@ export function TransactionsPage() {
                               <span className="truncate font-medium">{tx.payee ?? tx.category_name}</span>
                               <span className="truncate text-[13px] text-muted-foreground">
                                 {tx.category_name}
+                                {tx.card_name ? ` · ${tx.card_name}` : ''}
                                 {tx.note ? ` · ${tx.note}` : ''}
                               </span>
                             </span>
@@ -190,12 +213,13 @@ export function TransactionsPage() {
 
             {/* Desktop: a table */}
             <div className="hidden overflow-x-auto md:block">
-              <table className="w-full min-w-[720px] border-collapse text-sm">
+              <table className="w-full min-w-[820px] border-collapse text-sm">
                 <thead>
                   <tr className="bg-muted/50 text-left text-xs tracking-wide text-muted-foreground uppercase">
                     <th scope="col" className="w-28 px-6 py-3 font-medium">Date</th>
                     <th scope="col" className="px-4 py-3 font-medium">Payee</th>
                     <th scope="col" className="px-4 py-3 font-medium">Category</th>
+                    <th scope="col" className="px-4 py-3 font-medium">Card</th>
                     <th scope="col" className="px-4 py-3 font-medium">Note</th>
                     <th scope="col" className="px-4 py-3 text-right font-medium">Amount</th>
                     <th scope="col" className="w-14 px-4 py-3">
@@ -213,6 +237,16 @@ export function TransactionsPage() {
                           <span className="size-2 rounded-[2px]" style={swatchStyle(tx.category_color)} />
                           {tx.category_name}
                         </span>
+                      </td>
+                      <td className="px-4 py-2.5">
+                        {tx.card_name ? (
+                          <span className="inline-flex items-center gap-1.5 text-[13px]">
+                            <span className="size-2 rounded-[2px]" style={swatchStyle(tx.card_color ?? '#71717a')} />
+                            {tx.card_name}
+                          </span>
+                        ) : (
+                          <span className="text-muted-foreground">—</span>
+                        )}
                       </td>
                       <td className="px-4 py-2.5 text-muted-foreground">{tx.note ?? '—'}</td>
                       <td

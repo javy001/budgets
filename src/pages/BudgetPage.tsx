@@ -1,3 +1,4 @@
+import type React from 'react';
 import { toast } from 'sonner';
 import { Copy } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -8,7 +9,9 @@ import { dueDateIn, paydaysIn } from '@/lib/schedule';
 import { monthTotals } from '@/lib/totals';
 import { cn } from '@/lib/utils';
 import { Card, EmptyState, ProgressBar } from '../components/Card';
+import { CardSpending } from '../components/CardSpending';
 import { DueDayInput } from '../components/DueDayInput';
+import { GroupByToggle } from '../components/GroupByToggle';
 import { PaycheckPlan } from '../components/PaycheckPlan';
 import { PlanInput } from '../components/PlanInput';
 import {
@@ -18,6 +21,7 @@ import {
   useSetPlan,
   useUpdateCategory,
 } from '../hooks/useBudgetData';
+import { useGroupBy } from '../hooks/useGroupBy';
 import { useMonth } from '../hooks/useMonth';
 import type { BudgetLine } from '../types';
 import { PageError, PageLoading } from './PageStatus';
@@ -26,6 +30,7 @@ export function BudgetPage() {
   const [month] = useMonth();
   const budget = useBudget(month);
   const carryover = useCarryover(month);
+  const [group] = useGroupBy();
   const setPlan = useSetPlan(month);
   const updateCategory = useUpdateCategory();
   const copyPlan = useCopyPlan(month);
@@ -112,7 +117,11 @@ export function BudgetPage() {
         </p>
       )}
 
-      <BudgetSection title="Spending" month={month} lines={expenses} {...edits} />
+      {group === 'card' ? (
+        <CardSpending month={month} />
+      ) : (
+        <BudgetSection title="Spending" month={month} lines={expenses} {...edits} action={<GroupByToggle />} />
+      )}
       <BudgetSection title="Income" month={month} lines={income} {...edits} isIncome />
       <PaycheckPlan month={month} lines={lines} carryover={t.carryover} />
     </>
@@ -151,6 +160,7 @@ function BudgetSection({
   onSaveDueDay,
   onSavePaycheck,
   isIncome = false,
+  action,
 }: {
   title: string;
   month: Month;
@@ -159,6 +169,7 @@ function BudgetSection({
   onSaveDueDay: (line: BudgetLine) => (day: number | null) => Promise<unknown>;
   onSavePaycheck: (line: BudgetLine) => (cents: number) => Promise<unknown>;
   isIncome?: boolean;
+  action?: React.ReactNode;
 }) {
   const planned = lines.reduce((a, l) => a + l.planned_cents, 0);
   const actual = lines.reduce((a, l) => a + l.actual_cents, 0);
@@ -167,14 +178,14 @@ function BudgetSection({
 
   if (lines.length === 0) {
     return (
-      <Card title={title}>
+      <Card title={title} action={action}>
         <EmptyState title={`No ${title.toLowerCase()} categories`}>Add one on the Categories page.</EmptyState>
       </Card>
     );
   }
 
   return (
-    <Card title={title} className="overflow-hidden">
+    <Card title={title} action={action} className="overflow-hidden">
       {/* Phones: one card per category */}
       <ul className="m-0 mt-2 flex list-none flex-col p-0 md:hidden">
         {lines.map((l) => {

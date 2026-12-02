@@ -16,11 +16,25 @@ export interface Category {
   in_use: boolean; // has transactions, so it can be archived but not deleted
 }
 
+// A credit card a transaction can be charged to
+export interface CreditCard {
+  id: string;
+  name: string;
+  color: string; // '#rrggbb'
+  archived: boolean;
+  sort_order: number;
+  last_used: string | null;
+  in_use: boolean; // has transactions, so it can be archived but not deleted
+}
+
 export interface Transaction {
   id: string;
   date: string;
   amount_cents: number; // always positive; the category's kind says in or out
   category_id: string;
+  card_id: string | null; // null: no card (cash or debit)
+  card_name: string | null;
+  card_color: string | null;
   payee: string | null;
   note: string | null;
   created_at: string;
@@ -33,6 +47,7 @@ export interface TransactionInput {
   date: string;
   amount_cents: number;
   category_id: string;
+  card_id: string | null;
   payee: string | null;
   note: string | null;
 }
@@ -50,6 +65,17 @@ export interface BudgetLine {
   actual_cents: number;
   // Client-side: no plan was typed in, so planned_cents is paychecks x paydays
   planned_from_paychecks?: boolean;
+}
+
+// One card's spending in one category for a month; card_id null is no card
+export interface CardSpendingRow {
+  card_id: string | null;
+  card_name: string | null;
+  card_color: string | null;
+  category_id: string;
+  name: string;
+  color: string;
+  total_cents: number;
 }
 
 export interface TrendReport {

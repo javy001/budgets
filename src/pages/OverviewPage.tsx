@@ -7,7 +7,10 @@ import { cn } from '@/lib/utils';
 import { Card, EmptyState, ProgressBar, StatTile } from '../components/Card';
 import { CashflowSankey } from '../components/charts/CashflowSankey';
 import { PaycheckPlan } from '../components/PaycheckPlan';
-import { useBudget, useCarryover } from '../hooks/useBudgetData';
+import { cardGroups, linesByCard } from '@/lib/cards';
+import { GroupByToggle } from '../components/GroupByToggle';
+import { useBudget, useCardSpending, useCarryover } from '../hooks/useBudgetData';
+import { useGroupBy } from '../hooks/useGroupBy';
 import { useMonth } from '../hooks/useMonth';
 import { PageError, PageLoading } from './PageStatus';
 
@@ -16,6 +19,8 @@ export function OverviewPage() {
   const { search } = useLocation();
   const budget = useBudget(month);
   const carryover = useCarryover(month);
+  const [group] = useGroupBy();
+  const cardSpending = useCardSpending(month);
   if (budget.isPending || carryover.isPending) return <PageLoading />;
   if (budget.isError) return <PageError error={budget.error} onRetry={budget.refetch} />;
   if (carryover.isError) return <PageError error={carryover.error} onRetry={carryover.refetch} />;
@@ -107,9 +112,18 @@ export function OverviewPage() {
       </section>
 
       <div className="grid gap-4 md:gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-        <Card title="Cash flow">
+        <Card title="Cash flow" action={<GroupByToggle />}>
           <div className="px-4 pt-3 pb-4 md:px-6 md:pb-6">
-            <CashflowSankey lines={lines} carryover={t.carryover} />
+            {group === 'card' && cardSpending.isPending ? (
+              <div aria-busy="true" className="h-48 animate-pulse rounded-lg bg-muted/60" />
+            ) : group === 'card' && cardSpending.isError ? (
+              <EmptyState title="Couldn’t load spending by card">{cardSpending.error.message}</EmptyState>
+            ) : (
+              <CashflowSankey
+                lines={group === 'card' ? linesByCard(lines, cardGroups(cardSpending.data ?? [])) : lines}
+                carryover={t.carryover}
+              />
+            )}
           </div>
         </Card>
 

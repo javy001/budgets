@@ -1,17 +1,18 @@
 import React from 'react';
 import { toast } from 'sonner';
-import { ChevronRight, Plus } from 'lucide-react';
+import { ChevronRight, CreditCard as CreditCardIcon, Plus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { swatchStyle } from '@/lib/category';
+import { categoryColor, swatchStyle } from '@/lib/category';
 import { dayLabel, today } from '@/lib/month';
 import { nextPayday, ordinal } from '@/lib/schedule';
 import { cn } from '@/lib/utils';
 import { Card, EmptyState } from '../components/Card';
+import { CardForm } from '../components/CardForm';
 import { CategoryForm } from '../components/CategoryForm';
 import { ResponsiveDialog } from '../components/ResponsiveDialog';
 import { SortableList } from '../components/SortableList';
-import { useCategories, useReorderCategories } from '../hooks/useBudgetData';
-import type { Category } from '../types';
+import { useCards, useCategories, useReorderCards, useReorderCategories } from '../hooks/useBudgetData';
+import type { Category, CreditCard } from '../types';
 import { PageError, PageLoading } from './PageStatus';
 
 export function CategoriesPage() {
@@ -25,11 +26,11 @@ export function CategoriesPage() {
 
   // Sorted here too, so a drag shows its new order before the server answers
   const list = categories.data.toSorted((a, b) => a.sort_order - b.sort_order || a.name.localeCompare(b.name));
-  const groups: { title: string; items: Category[]; sortable: boolean }[] = [
-    { title: 'Spending', items: list.filter((c) => c.kind === 'expense' && !c.archived), sortable: true },
-    { title: 'Income', items: list.filter((c) => c.kind === 'income' && !c.archived), sortable: true },
-    { title: 'Archived', items: list.filter((c) => c.archived), sortable: false },
+  const groups: { title: string; items: Category[] }[] = [
+    { title: 'Spending', items: list.filter((c) => c.kind === 'expense' && !c.archived) },
+    { title: 'Income', items: list.filter((c) => c.kind === 'income' && !c.archived) },
   ];
+  const archived = list.filter((c) => c.archived);
   const saveOrder = (ids: string[]) =>
     reorder.mutate(ids, { onError: (err) => toast.error(err.message) });
 
@@ -66,31 +67,34 @@ export function CategoriesPage() {
         </Button>
       </div>
 
-      {groups.map(
-        (g) =>
-          (g.items.length > 0 || g.title !== 'Archived') && (
-            <Card key={g.title} title={g.title} className="overflow-hidden">
-              {g.items.length === 0 ? (
-                <EmptyState title={`No ${g.title.toLowerCase()} categories`} />
-              ) : g.sortable ? (
-                <SortableList
-                  items={g.items}
-                  getId={(c) => c.id}
-                  getLabel={(c) => c.name}
-                  onReorder={saveOrder}
-                  renderItem={(c) => row(c, true)}
-                />
-              ) : (
-                <ul className="m-0 mt-3 list-none p-0">
-                  {g.items.map((c) => (
-                    <li key={c.id} className="border-t">
-                      {row(c, false)}
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </Card>
-          ),
+      {groups.map((g) => (
+        <Card key={g.title} title={g.title} className="overflow-hidden">
+          {g.items.length === 0 ? (
+            <EmptyState title={`No ${g.title.toLowerCase()} categories`} />
+          ) : (
+            <SortableList
+              items={g.items}
+              getId={(c) => c.id}
+              getLabel={(c) => c.name}
+              onReorder={saveOrder}
+              renderItem={(c) => row(c, true)}
+            />
+          )}
+        </Card>
+      ))}
+
+      <CreditCardsSection />
+
+      {archived.length > 0 && (
+        <Card title="Archived categories" className="overflow-hidden">
+          <ul className="m-0 mt-3 list-none p-0">
+            {archived.map((c) => (
+              <li key={c.id} className="border-t">
+                {row(c, false)}
+              </li>
+            ))}
+          </ul>
+        </Card>
       )}
 
       <ResponsiveDialog
@@ -111,4 +115,91 @@ function scheduleText(c: Category) {
   if (c.kind === 'expense' && c.due_day) return `Bill · due on the ${ordinal(c.due_day)}`;
   if (c.kind === 'income' && c.pay_date) return `Every 2 weeks · next ${dayLabel(nextPayday(c.pay_date, today()))}`;
   return undefined;
+}
+
+// Cards transactions can be charged to: add, rename, recolor, reorder, remove
+function CreditCardsSection() {
+  const cards = useCards();
+  const reorder = useReorderCards();
+  // undefined: closed; null: adding; a card: editing it
+  const [editing, setEditing] = React.useState<CreditCard | null | undefined>(undefined);
+  const list = (cards.data ?? []).toSorted((a, b) => a.sort_order - b.sort_order || a.name.localeCompare(b.name));
+  const active = list.filter((c) => !c.archived);
+  const archived = list.filter((c) => c.archived);
+
+  const row = (c: CreditCard, withGrip: boolean) => (
+    <button
+      type="button"
+      onClick={() => setEditing(c)}
+      className={cn(
+        'flex min-h-14 w-full items-center gap-3 pr-4 text-left hover:bg-muted/40 active:bg-accent md:min-h-12 md:pr-6',
+        withGrip ? 'pl-0' : 'pl-4 md:pl-6',
+      )}
+    >
+      <CreditCardIcon className="size-4 shrink-0" style={{ color: categoryColor(c.color) }} />
+      <span className={cn('min-w-0 flex-1 truncate font-medium', c.archived && 'text-muted-foreground')}>
+        {c.name}
+      </span>
+      {c.archived && <span className="text-[13px] text-muted-foreground">Archived</span>}
+      <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
+    </button>
+  );
+
+  return (
+    <Card
+      title="Credit cards"
+      className="overflow-hidden"
+      action={
+        <Button variant="outline" size="sm" onClick={() => setEditing(null)}>
+          <Plus />
+          New card
+        </Button>
+      }
+    >
+      {cards.isPending ? (
+        <div aria-busy="true" className="mt-3 h-14 animate-pulse border-t bg-muted/60" />
+      ) : cards.isError ? (
+        <EmptyState title="Couldn’t load cards">
+          <Button variant="outline" className="mt-1" onClick={() => cards.refetch()}>
+            Try again
+          </Button>
+        </EmptyState>
+      ) : list.length === 0 ? (
+        <EmptyState title="No credit cards yet">
+          Add the cards you pay with, then pick one when you add a transaction.
+        </EmptyState>
+      ) : (
+        <>
+          {active.length > 0 && (
+            <SortableList
+              items={active}
+              getId={(c) => c.id}
+              getLabel={(c) => c.name}
+              onReorder={(ids) => reorder.mutate(ids, { onError: (err) => toast.error(err.message) })}
+              renderItem={(c) => row(c, true)}
+            />
+          )}
+          {archived.length > 0 && (
+            <ul className="m-0 list-none p-0">
+              {archived.map((c) => (
+                <li key={c.id} className="border-t">
+                  {row(c, false)}
+                </li>
+              ))}
+            </ul>
+          )}
+        </>
+      )}
+
+      <ResponsiveDialog
+        open={editing !== undefined}
+        onOpenChange={(o) => !o && setEditing(undefined)}
+        title={editing ? 'Edit card' : 'New card'}
+      >
+        {editing !== undefined && (
+          <CardForm key={editing?.id ?? 'new'} card={editing} onDone={() => setEditing(undefined)} />
+        )}
+      </ResponsiveDialog>
+    </Card>
+  );
 }
