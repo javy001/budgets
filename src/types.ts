@@ -40,7 +40,7 @@ export interface CardActivityRow {
 export interface Transaction {
   id: string;
   date: string;
-  amount_cents: number; // always positive; the category's kind says in or out
+  amount_cents: number; // never 0; the category's kind says in or out, negative runs against it (a refund)
   category_id: string;
   card_id: string | null; // null: no card (cash or debit)
   card_name: string | null;
