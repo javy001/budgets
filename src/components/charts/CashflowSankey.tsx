@@ -4,7 +4,7 @@ import { categoryColor } from '@/lib/category';
 import { formatCents } from '@/lib/money';
 import { useThemeVersion } from '@/lib/theme';
 import { useWidth } from '@/lib/useWidth';
-import { cashflowGraph, type CashflowNode } from '@/lib/totals';
+import { CARRY_OUT, cashflowGraph, type CashflowNode } from '@/lib/totals';
 import type { BudgetLine } from '../../types';
 
 type Node = SankeyNode<CashflowNode, object>;
@@ -31,18 +31,19 @@ function spreadLabels(mids: number[], top: number, bottom: number) {
 const nodeFill = (n: CashflowNode) => {
   if (n.kind === 'hub') return 'var(--foreground)';
   if (n.kind === 'leftover') return 'var(--leftover)';
-  if (n.kind === 'shortfall' || n.over) return 'var(--over)';
+  if (n.kind === 'shortfall' || n.over || n.id === CARRY_OUT) return 'var(--over)';
   if (n.kind === 'income') return 'var(--brand)';
   return categoryColor(n.color ?? '#71717a');
 };
 
-// Where the month's money came from and went: income -> this month -> categories + left over
-export function CashflowSankey({ lines }: { lines: BudgetLine[] }) {
+// Where the month's money came from and went: income (and any surplus carried
+// in) -> this month -> categories (and any deficit carried in) + left over
+export function CashflowSankey({ lines, carryover = 0 }: { lines: BudgetLine[]; carryover?: number }) {
   const [ref, width] = useWidth<HTMLDivElement>();
   useThemeVersion(); // colors are CSS variables; redraw when the theme flips
 
 
-  const graph = React.useMemo(() => cashflowGraph(lines), [lines]);
+  const graph = React.useMemo(() => cashflowGraph(lines, carryover), [lines, carryover]);
   const narrow = width < 560;
   const labelWidth = narrow ? 84 : 140;
   const rightCount = graph?.nodes.filter((n) => n.kind === 'expense' || n.kind === 'leftover').length ?? 0;
@@ -133,7 +134,8 @@ export function CashflowSankey({ lines }: { lines: BudgetLine[] }) {
             const isLeft = n.kind === 'income' || n.kind === 'shortfall';
             const textX = isLeft ? x0 - 9 : x1 + 9;
             const anchor = isLeft ? 'end' : 'start';
-            const emphasis = n.kind === 'leftover' || n.kind === 'shortfall' || n.over;
+            const warn = n.kind === 'shortfall' || n.over || n.id === CARRY_OUT;
+            const emphasis = n.kind === 'leftover' || warn;
             return (
               <g key={n.id}>
                 <rect
@@ -169,7 +171,7 @@ export function CashflowSankey({ lines }: { lines: BudgetLine[] }) {
                       x={textX}
                       dy="-0.15em"
                       className={emphasis ? 'font-semibold' : 'font-medium'}
-                      style={{ fill: n.over || n.kind === 'shortfall' ? 'var(--over-text)' : 'var(--foreground)' }}
+                      style={{ fill: warn ? 'var(--over-text)' : 'var(--foreground)' }}
                     >
                       {n.label}
                     </tspan>

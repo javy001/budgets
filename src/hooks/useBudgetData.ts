@@ -15,6 +15,7 @@ export const keys = {
   categories: ['categories'] as const,
   transactions: (month: Month) => ['transactions', month] as const,
   budget: (month: Month) => ['budget', month] as const,
+  carryover: (month: Month) => ['carryover', month] as const,
   trend: (from: Month, to: Month) => ['reports', 'trend', from, to] as const,
 };
 
@@ -33,6 +34,14 @@ export const useBudget = (month: Month) =>
     queryFn: () => api<BudgetLine[]>(`/budgets/${month}`),
   });
 
+// Surplus (positive) or deficit (negative) carried in from earlier months
+export const useCarryover = (month: Month) =>
+  useQuery({
+    queryKey: keys.carryover(month),
+    queryFn: () => api<{ carryover_cents: number }>(`/carryover/${month}`),
+    select: (d) => d.carryover_cents,
+  });
+
 export const useTrend = (from: Month, to: Month) =>
   useQuery({
     queryKey: keys.trend(from, to),
@@ -46,6 +55,7 @@ const useInvalidateMoney = () => {
     Promise.all([
       qc.invalidateQueries({ queryKey: ['transactions'] }),
       qc.invalidateQueries({ queryKey: ['budget'] }),
+      qc.invalidateQueries({ queryKey: ['carryover'] }),
       qc.invalidateQueries({ queryKey: ['reports'] }),
       qc.invalidateQueries({ queryKey: keys.categories }),
     ]);
@@ -110,7 +120,11 @@ const useInvalidateCategories = () => {
 export function useCreateCategory() {
   const invalidate = useInvalidateCategories();
   return useMutation({
-    mutationFn: (input: { name: string; kind: CategoryKind; color: string }) =>
+    mutationFn: (
+      input: { name: string; kind: CategoryKind; color: string } & Partial<
+        Pick<Category, 'due_day' | 'pay_date'>
+      >,
+    ) =>
       api<Category>('/categories', { method: 'POST', body: input }),
     onSuccess: invalidate,
   });
@@ -122,9 +136,33 @@ export function useUpdateCategory() {
     mutationFn: ({
       id,
       ...patch
-    }: { id: string } & Partial<Pick<Category, 'name' | 'color' | 'archived' | 'sort_order'>>) =>
+    }: { id: string } & Partial<
+      Pick<Category, 'name' | 'color' | 'archived' | 'sort_order' | 'due_day' | 'pay_date'>
+    >) =>
       api<Category>(`/categories/${id}`, { method: 'PATCH', body: patch }),
     onSuccess: invalidate,
+  });
+}
+
+// Saves a new order for some categories (top first). Shows it right away and
+// puts the old order back if the save fails.
+export function useReorderCategories() {
+  const qc = useQueryClient();
+  const invalidate = useInvalidateCategories();
+  return useMutation({
+    mutationFn: (ids: string[]) =>
+      api<Category[]>('/categories/order', { method: 'PUT', body: { ids } }),
+    onMutate: async (ids) => {
+      await qc.cancelQueries({ queryKey: keys.categories });
+      const previous = qc.getQueryData<Category[]>(keys.categories);
+      const position = new Map(ids.map((id, i) => [id, i]));
+      qc.setQueryData<Category[]>(keys.categories, (list) =>
+        list?.map((c) => (position.has(c.id) ? { ...c, sort_order: position.get(c.id)! } : c)),
+      );
+      return { previous };
+    },
+    onError: (_err, _ids, ctx) => qc.setQueryData(keys.categories, ctx?.previous),
+    onSettled: invalidate,
   });
 }
 

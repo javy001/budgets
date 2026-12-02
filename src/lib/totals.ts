@@ -1,7 +1,8 @@
 import type { BudgetLine } from '../types';
 
-// Month totals derived from the budget lines (one per category)
-export function monthTotals(lines: BudgetLine[]) {
+// Month totals derived from the budget lines (one per category), plus what
+// earlier months carried in (negative for a deficit)
+export function monthTotals(lines: BudgetLine[], carryover = 0) {
   let income = 0;
   let plannedIncome = 0;
   let spent = 0;
@@ -24,13 +25,20 @@ export function monthTotals(lines: BudgetLine[]) {
     planned,
     // What's left of the plan; negative when spending ran past it
     leftToSpend: planned - spent,
-    // Income kept after spending; negative is a shortfall
-    leftOver: income - spent,
+    carryover,
+    // Money there is to plan with: what was carried in plus the month's
+    // expected income (or what came in, with no income plan)
+    available: carryover + (plannedIncome || income),
+    // Income kept after spending, counting the carry-over; negative is a shortfall
+    leftOver: carryover + income - spent,
     overCount,
   };
 }
 
 export type CashflowNodeKind = 'income' | 'hub' | 'expense' | 'leftover' | 'shortfall';
+
+export const CARRY_IN = 'carry-in';
+export const CARRY_OUT = 'carry-out';
 
 export interface CashflowNode {
   id: string;
@@ -41,13 +49,22 @@ export interface CashflowNode {
 }
 
 // Income categories -> "This month" -> expense categories, plus what was left over.
-// If spending beat income, a "Shortfall" source covers the gap so the chart balances.
-export function cashflowGraph(lines: BudgetLine[]) {
+// A surplus from earlier months flows in like income; a deficit flows out like
+// spending. If money out beats money in, a "Shortfall" source covers the gap so
+// the chart balances.
+export function cashflowGraph(lines: BudgetLine[], carryover = 0) {
   const nodes: CashflowNode[] = [];
   const links: { source: string; target: string; value: number }[] = [];
   const hub = 'hub';
-  const { income, spent } = monthTotals(lines);
-  if (income === 0 && spent === 0) return undefined;
+  const t = monthTotals(lines);
+  if (t.income === 0 && t.spent === 0) return undefined;
+  const income = t.income + Math.max(carryover, 0);
+  const spent = t.spent + Math.max(-carryover, 0);
+
+  if (carryover > 0) {
+    nodes.push({ id: CARRY_IN, label: 'Carried over', kind: 'income' });
+    links.push({ source: CARRY_IN, target: hub, value: carryover });
+  }
 
   for (const l of lines) {
     if (l.actual_cents <= 0) continue;
@@ -64,6 +81,10 @@ export function cashflowGraph(lines: BudgetLine[]) {
         ? { source: id, target: hub, value: l.actual_cents }
         : { source: hub, target: id, value: l.actual_cents },
     );
+  }
+  if (carryover < 0) {
+    nodes.push({ id: CARRY_OUT, label: 'Earlier deficit', kind: 'expense' });
+    links.push({ source: hub, target: CARRY_OUT, value: -carryover });
   }
   nodes.push({ id: hub, label: 'This month', kind: 'hub' });
   if (income > spent) {

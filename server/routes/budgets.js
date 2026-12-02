@@ -8,7 +8,7 @@ const router = express.Router();
 // Archived categories still show up if they have activity that month.
 const linesFor = async (month) => {
   const { rows } = await pool.query(
-    `SELECT c.id AS category_id, c.name, c.kind, c.color,
+    `SELECT c.id AS category_id, c.name, c.kind, c.color, c.due_day, c.pay_date,
             coalesce(b.planned_cents, 0) AS planned_cents,
             coalesce(a.actual_cents, 0) AS actual_cents
      FROM budget.categories c
@@ -30,6 +30,23 @@ router.get('/budgets/:month', async (req, res) => {
   const { month } = req.params;
   if (!isMonth(month)) return res.status(400).json({ error: 'month must be YYYY-MM' });
   res.json(await linesFor(month));
+});
+
+// What every earlier month left behind: all income minus all spending before
+// this month. A running balance, so a surplus or deficit keeps carrying forward.
+router.get('/carryover/:month', async (req, res) => {
+  const { month } = req.params;
+  if (!isMonth(month)) return res.status(400).json({ error: 'month must be YYYY-MM' });
+  const { rows } = await pool.query(
+    `SELECT coalesce(sum(CASE WHEN c.kind = 'income' THEN t.amount_cents ELSE -t.amount_cents END), 0)
+              AS carryover_cents
+     FROM budget.transactions t
+     JOIN budget.categories c ON c.id = t.category_id
+     WHERE t.date < $1::date`,
+    [monthStart(month)],
+  );
+  // sum() of integers is a bigint, which pg hands back as a string
+  res.json({ carryover_cents: Number(rows[0].carryover_cents) });
 });
 
 // Body: { lines: [{ category_id, planned_cents }] }. Sets the plan for those

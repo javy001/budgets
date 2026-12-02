@@ -1,18 +1,31 @@
 import express from 'express';
 import pool from '../db.js';
 import {
+  PG_CHECK,
   PG_UNIQUE,
   cleanText,
   isColor,
+  isDate,
+  isDueDay,
   isKind,
   isUuid,
 } from '../validation.js';
 
 const router = express.Router();
 
+// Due days are for spending categories, paydays for income ones
+const SCHEDULE_ERROR = 'Only spending categories have a due day, and only income has a payday';
+
+// due_day and pay_date are optional; undefined leaves them out, null clears them
+const scheduleError = ({ due_day, pay_date }) => {
+  if (due_day !== undefined && !isDueDay(due_day)) return 'Due day must be 1 to 31';
+  if (pay_date !== undefined && pay_date !== null && !isDate(pay_date)) return 'Payday must be a date';
+  return undefined;
+};
+
 // last_used lets the category picker put recently used categories first
 const SELECT = `
-  SELECT c.id, c.name, c.kind, c.color, c.archived, c.sort_order,
+  SELECT c.id, c.name, c.kind, c.color, c.archived, c.sort_order, c.due_day, c.pay_date,
          (SELECT max(t.created_at) FROM budget.transactions t WHERE t.category_id = c.id)
            AS last_used,
          EXISTS (SELECT 1 FROM budget.transactions t WHERE t.category_id = c.id) AS in_use
@@ -24,25 +37,45 @@ router.get('/categories', async (_req, res) => {
 });
 
 router.post('/categories', async (req, res) => {
-  const { kind, color = '#71717a' } = req.body;
+  const { kind, color = '#71717a', due_day = null, pay_date = null } = req.body;
   const name = cleanText(req.body.name);
   if (!name || name.length > 40 || !isKind(kind) || !isColor(color)) {
     return res.status(400).json({ error: 'Name (up to 40 characters), kind and color are required' });
   }
+  const badSchedule = scheduleError({ due_day, pay_date });
+  if (badSchedule) return res.status(400).json({ error: badSchedule });
   try {
     const { rows } = await pool.query(
-      `INSERT INTO budget.categories (name, kind, color, sort_order)
-       VALUES ($1, $2, $3,
+      `INSERT INTO budget.categories (name, kind, color, due_day, pay_date, sort_order)
+       VALUES ($1, $2, $3, $4, $5,
          (SELECT coalesce(max(sort_order) + 1, 0) FROM budget.categories WHERE kind = $2))
        RETURNING id`,
-      [name, kind, color],
+      [name, kind, color, due_day, pay_date],
     );
     const { rows: created } = await pool.query(`${SELECT} WHERE c.id = $1`, [rows[0].id]);
     res.status(201).json(created[0]);
   } catch (err) {
     if (err.code === PG_UNIQUE) return res.status(409).json({ error: 'That category already exists' });
+    if (err.code === PG_CHECK) return res.status(400).json({ error: SCHEDULE_ERROR });
     throw err;
   }
+});
+
+// Body: { ids: [...] }, top first. Each gets its position as sort_order.
+// Declared before /categories/:id so "order" isn't taken for an id.
+router.put('/categories/order', async (req, res) => {
+  const { ids } = req.body;
+  if (!Array.isArray(ids) || ids.length === 0 || !ids.every(isUuid) || new Set(ids).size !== ids.length) {
+    return res.status(400).json({ error: 'ids must be a list of category ids' });
+  }
+  await pool.query(
+    `UPDATE budget.categories c SET sort_order = u.pos - 1
+     FROM unnest($1::uuid[]) WITH ORDINALITY AS u (id, pos)
+     WHERE c.id = u.id`,
+    [ids],
+  );
+  const { rows } = await pool.query(`${SELECT} ORDER BY c.kind DESC, c.sort_order, c.name`);
+  res.json(rows);
 });
 
 router.patch('/categories/:id', async (req, res) => {
@@ -55,7 +88,11 @@ router.patch('/categories/:id', async (req, res) => {
     values.push(value);
     sets.push(`${column} = $${values.length}`);
   };
-  const { name, color, archived, sort_order } = req.body;
+  const { name, color, archived, sort_order, due_day, pay_date } = req.body;
+  const badSchedule = scheduleError({ due_day, pay_date });
+  if (badSchedule) return res.status(400).json({ error: badSchedule });
+  if (due_day !== undefined) set('due_day', due_day);
+  if (pay_date !== undefined) set('pay_date', pay_date);
   if (name !== undefined) {
     const clean = cleanText(name);
     if (!clean || clean.length > 40) return res.status(400).json({ error: 'Name is required' });
@@ -86,6 +123,7 @@ router.patch('/categories/:id', async (req, res) => {
     res.json(rows[0]);
   } catch (err) {
     if (err.code === PG_UNIQUE) return res.status(409).json({ error: 'That category already exists' });
+    if (err.code === PG_CHECK) return res.status(400).json({ error: SCHEDULE_ERROR });
     throw err;
   }
 });

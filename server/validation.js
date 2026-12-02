@@ -23,6 +23,9 @@ export const isColor = (v) => typeof v === 'string' && /^#[0-9a-fA-F]{6}$/.test(
 
 export const isKind = (v) => v === 'income' || v === 'expense';
 
+// A bill's day of the month; null clears it
+export const isDueDay = (v) => v === null || (Number.isInteger(v) && v >= 1 && v <= 31);
+
 // Optional free text: absent, null, or a string up to max characters
 export const isOptionalText = (v, max = 200) =>
   v === undefined || v === null || (typeof v === 'string' && v.length <= max);
@@ -36,3 +39,4 @@ export const monthStart = (month) => `${month}-01`;
 // Postgres error codes the routes turn into 4xx answers
 export const PG_UNIQUE = '23505';
 export const PG_FOREIGN_KEY = '23503';
+export const PG_CHECK = '23514';

@@ -3,12 +3,13 @@ import { Copy } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { swatchStyle } from '@/lib/category';
 import { formatCents, percentUsed } from '@/lib/money';
-import { monthLabel, shiftMonth } from '@/lib/month';
+import { monthLabel, shiftMonth, shortDayLabel, type Month } from '@/lib/month';
+import { dueDateIn, paydaysIn } from '@/lib/schedule';
 import { monthTotals } from '@/lib/totals';
 import { cn } from '@/lib/utils';
 import { Card, EmptyState, ProgressBar } from '../components/Card';
 import { PlanInput } from '../components/PlanInput';
-import { useBudget, useCopyPlan, useSetPlan } from '../hooks/useBudgetData';
+import { useBudget, useCarryover, useCopyPlan, useSetPlan } from '../hooks/useBudgetData';
 import { useMonth } from '../hooks/useMonth';
 import type { BudgetLine } from '../types';
 import { PageError, PageLoading } from './PageStatus';
@@ -16,21 +17,26 @@ import { PageError, PageLoading } from './PageStatus';
 export function BudgetPage() {
   const [month] = useMonth();
   const budget = useBudget(month);
+  const carryover = useCarryover(month);
   const setPlan = useSetPlan(month);
   const copyPlan = useCopyPlan(month);
   const previous = shiftMonth(month, -1);
 
-  if (budget.isPending) return <PageLoading />;
+  if (budget.isPending || carryover.isPending) return <PageLoading />;
   if (budget.isError) return <PageError error={budget.error} onRetry={budget.refetch} />;
+  if (carryover.isError) return <PageError error={carryover.error} onRetry={carryover.refetch} />;
 
   const lines = budget.data;
-  const t = monthTotals(lines);
+  const t = monthTotals(lines, carryover.data);
   const income = lines.filter((l) => l.kind === 'income');
   const expenses = lines.filter((l) => l.kind === 'expense');
   const hasPlan = lines.some((l) => l.planned_cents > 0);
   const expectedIncome = t.plannedIncome || t.income;
-  const unassigned = expectedIncome - t.planned;
-  const assignedPct = expectedIncome > 0 ? Math.round((t.planned / expectedIncome) * 100) : 0;
+  // A surplus from earlier months adds to what can be planned; a deficit comes off it
+  const unassigned = t.available - t.planned;
+  const assignedPct =
+    t.available > 0 ? Math.round((t.planned / t.available) * 100) : t.planned > 0 ? 101 : 0;
+  const monthName = monthLabel(month).split(' ')[0];
 
   const save = (line: BudgetLine) => (cents: number) =>
     setPlan.mutateAsync([{ category_id: line.category_id, planned_cents: cents }]);
@@ -53,16 +59,30 @@ export function BudgetPage() {
         className="flex flex-wrap items-center gap-x-8 gap-y-4 rounded-xl border bg-card p-4 md:px-6 md:py-5"
       >
         <Summary label="Expected income" value={formatCents(expectedIncome)} />
+        <Summary
+          label={t.carryover < 0 ? `Deficit before ${monthName}` : `Carried into ${monthName}`}
+          value={`${t.carryover < 0 ? '−' : t.carryover > 0 ? '+' : ''}${formatCents(Math.abs(t.carryover))}`}
+          className={t.carryover < 0 ? 'text-over-text' : t.carryover > 0 ? 'text-income-text' : undefined}
+        />
         <Summary label="Planned spending" value={formatCents(t.planned)} />
         <Summary
-          label={unassigned < 0 ? 'Planned past income' : 'Not yet planned'}
+          label={unassigned < 0 ? 'Planned past what’s available' : 'Not yet planned'}
           value={formatCents(Math.abs(unassigned))}
           className={unassigned < 0 ? 'text-over-text' : 'text-income-text'}
         />
         <div className="min-w-[200px] flex-1 basis-full md:basis-60">
-          <ProgressBar percent={assignedPct} over={assignedPct > 100} label="Income assigned" className="h-2.5" />
+          <ProgressBar
+            percent={assignedPct}
+            over={assignedPct > 100}
+            label="Available money assigned"
+            className="h-2.5"
+          />
           <p className="m-0 mt-1.5 text-xs text-muted-foreground">
-            {assignedPct}% of income is assigned to categories
+            {t.carryover === 0
+              ? `${assignedPct}% of income is assigned to categories`
+              : t.available > 0
+                ? `${assignedPct}% of income and carry-over is assigned to categories`
+                : 'The deficit carried in is more than this month’s income'}
           </p>
         </div>
         <Button variant="outline" onClick={copy} disabled={copyPlan.isPending} className="max-md:w-full">
@@ -77,8 +97,8 @@ export function BudgetPage() {
         </p>
       )}
 
-      <BudgetSection title="Spending" lines={expenses} onSave={save} />
-      <BudgetSection title="Income" lines={income} onSave={save} isIncome />
+      <BudgetSection title="Spending" month={month} lines={expenses} onSave={save} />
+      <BudgetSection title="Income" month={month} lines={income} onSave={save} isIncome />
     </>
   );
 }
@@ -92,13 +112,25 @@ function Summary({ label, value, className }: { label: string; value: string; cl
   );
 }
 
+// "Due Dec 15" for a bill, "Paid Dec 4, Dec 18" for a paycheck
+function scheduleText(line: BudgetLine, month: Month) {
+  if (line.kind === 'expense' && line.due_day) return `Due ${shortDayLabel(dueDateIn(month, line.due_day))}`;
+  if (line.kind === 'income' && line.pay_date) {
+    const days = paydaysIn(month, line.pay_date);
+    return `Paid ${days.map(shortDayLabel).join(', ')}${days.length === 3 ? ' · 3 paychecks' : ''}`;
+  }
+  return undefined;
+}
+
 function BudgetSection({
   title,
+  month,
   lines,
   onSave,
   isIncome = false,
 }: {
   title: string;
+  month: Month;
   lines: BudgetLine[];
   onSave: (line: BudgetLine) => (cents: number) => Promise<unknown>;
   isIncome?: boolean;
@@ -128,7 +160,12 @@ function BudgetSection({
             <li key={l.category_id} className="flex flex-col gap-2 border-t px-4 py-3.5">
               <div className="flex items-center gap-3">
                 <span className="size-3 shrink-0 rounded-[4px]" style={swatchStyle(l.color)} />
-                <span className="min-w-0 flex-1 truncate font-medium">{l.name}</span>
+                <span className="flex min-w-0 flex-1 flex-col">
+                  <span className="truncate font-medium">{l.name}</span>
+                  {scheduleText(l, month) && (
+                    <span className="text-[13px] text-muted-foreground">{scheduleText(l, month)}</span>
+                  )}
+                </span>
                 <PlanInput
                   id={`plan-m-${l.category_id}`}
                   label={`${plannedLabel} for ${l.name}`}
@@ -183,6 +220,9 @@ function BudgetSection({
                       <span className="size-2.5 rounded-[3px]" style={swatchStyle(l.color)} />
                       {l.name}
                     </span>
+                    {scheduleText(l, month) && (
+                      <span className="block pl-5 text-xs text-muted-foreground">{scheduleText(l, month)}</span>
+                    )}
                   </td>
                   <td className="px-4 py-1.5">
                     <PlanInput

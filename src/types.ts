@@ -9,6 +9,8 @@ export interface Category {
   color: string; // '#rrggbb'
   archived: boolean;
   sort_order: number;
+  due_day: number | null; // spending: a bill due this day each month
+  pay_date: string | null; // income: a payday; repeats every two weeks
   last_used: string | null; // ISO timestamp of the newest transaction
   in_use: boolean; // has transactions, so it can be archived but not deleted
 }
@@ -40,6 +42,8 @@ export interface BudgetLine {
   name: string;
   kind: CategoryKind;
   color: string;
+  due_day: number | null;
+  pay_date: string | null;
   planned_cents: number;
   actual_cents: number;
 }

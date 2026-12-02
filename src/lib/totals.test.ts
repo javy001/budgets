@@ -7,6 +7,8 @@ const line = (name: string, kind: 'income' | 'expense', planned: number, actual:
   name,
   kind,
   color: '#000000',
+  due_day: null,
+  pay_date: null,
   planned_cents: planned,
   actual_cents: actual,
 });
@@ -27,7 +29,34 @@ describe('monthTotals', () => {
   });
 });
 
+describe('monthTotals with a carry-over', () => {
+  it('adds a surplus to what is available and left over', () => {
+    const t = monthTotals([line('Salary', 'income', 500000, 400000), line('Rent', 'expense', 0, 300000)], 25000);
+    expect(t.available).toBe(525000);
+    expect(t.leftOver).toBe(125000);
+  });
+  it('takes a deficit out of both', () => {
+    const t = monthTotals([line('Salary', 'income', 0, 400000), line('Rent', 'expense', 0, 300000)], -150000);
+    expect(t.available).toBe(250000);
+    expect(t.leftOver).toBe(-50000);
+  });
+});
+
 describe('cashflowGraph', () => {
+  it('brings a surplus in as a source', () => {
+    const g = cashflowGraph([line('Salary', 'income', 0, 1000), line('Rent', 'expense', 0, 600)], 200)!;
+    expect(g.links.find((l) => l.source === 'carry-in')?.value).toBe(200);
+    expect(g.links.find((l) => l.target === 'leftover')?.value).toBe(600);
+  });
+  it('sends a deficit out, and a shortfall covers the rest', () => {
+    const g = cashflowGraph([line('Salary', 'income', 0, 1000), line('Rent', 'expense', 0, 600)], -700)!;
+    expect(g.links.find((l) => l.target === 'carry-out')?.value).toBe(700);
+    expect(g.links.find((l) => l.source === 'shortfall')?.value).toBe(300);
+    const into = g.links.filter((l) => l.target === 'hub');
+    const out = g.links.filter((l) => l.source === 'hub');
+    expect(sum(into)).toBe(sum(out));
+  });
+
   it('balances with a left-over node', () => {
     const g = cashflowGraph([line('Salary', 'income', 0, 1000), line('Rent', 'expense', 0, 600)])!;
     const into = g.links.filter((l) => l.target === 'hub');

@@ -25,7 +25,9 @@ import { cn } from '@/lib/utils';
 import { TransactionSheetContext } from '../hooks/useTransactionSheet';
 import type { Transaction } from '../types';
 import { useMonthSwipe } from '../hooks/useMonthSwipe';
+import { CategoryForm } from './CategoryForm';
 import { MonthSwitcher } from './MonthSwitcher';
+import { ResponsiveDialog } from './ResponsiveDialog';
 import { TransactionSheet } from './TransactionSheet';
 
 interface Section {
@@ -159,7 +161,8 @@ function TabBar({ onAdd, onMore }: { onAdd: () => void; onMore: () => void }) {
         <div className="flex flex-1 justify-center">
           <button
             type="button"
-            aria-label="Add transaction"
+            aria-label="Add a transaction or category"
+            aria-haspopup="dialog"
             onClick={onAdd}
             className="-mt-5 inline-flex size-14 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-lg ring-4 ring-background outline-none transition-transform active:scale-95 focus-visible:ring-ring"
           >
@@ -173,6 +176,68 @@ function TabBar({ onAdd, onMore }: { onAdd: () => void; onMore: () => void }) {
         </button>
       </div>
     </nav>
+  );
+}
+
+type AddChoice = 'transaction' | 'category';
+
+const addChoices: { value: AddChoice; label: string; hint: string; icon: LucideIcon }[] = [
+  { value: 'transaction', label: 'Transaction', hint: 'Income or spending', icon: ArrowLeftRight },
+  { value: 'category', label: 'Category', hint: 'A new spending or income category', icon: Tag },
+];
+
+// What the phone's "+" opens: a choice between adding a transaction or a category
+function AddSheet({
+  open,
+  onOpenChange,
+  onPick,
+}: {
+  open: boolean;
+  onOpenChange: (o: boolean) => void;
+  onPick: (choice: AddChoice) => void;
+}) {
+  // The chosen sheet opens once this one has slid away, so two sheets never
+  // fight over focus and scroll locking. The timer covers a missed animation end.
+  const picked = React.useRef<AddChoice | null>(null);
+  const finish = () => {
+    const choice = picked.current;
+    picked.current = null;
+    if (choice) onPick(choice);
+  };
+  const pick = (choice: AddChoice) => {
+    picked.current = choice;
+    onOpenChange(false);
+    window.setTimeout(finish, 600);
+  };
+  return (
+    <Drawer open={open} onOpenChange={onOpenChange} onAnimationEnd={(o) => !o && finish()}>
+      <DrawerContent aria-describedby={undefined}>
+        <DrawerHeader className="pb-2 text-left">
+          <DrawerTitle>Add</DrawerTitle>
+        </DrawerHeader>
+        <div className="px-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
+          <div className="overflow-hidden rounded-xl border">
+            {addChoices.map(({ value, label, hint, icon: Icon }) => (
+              <button
+                key={value}
+                type="button"
+                onClick={() => pick(value)}
+                className="flex min-h-16 w-full items-center gap-3 border-b px-4 py-2 text-left last:border-b-0 active:bg-accent"
+              >
+                <span className="inline-flex size-9 shrink-0 items-center justify-center rounded-lg bg-muted">
+                  <Icon className="size-5" />
+                </span>
+                <span className="flex flex-col">
+                  <span className="text-base font-medium">{label}</span>
+                  <span className="text-[13px] text-muted-foreground">{hint}</span>
+                </span>
+                <ChevronRight className="ml-auto size-4 text-muted-foreground" />
+              </button>
+            ))}
+          </div>
+        </div>
+      </DrawerContent>
+    </Drawer>
   );
 }
 
@@ -228,6 +293,8 @@ export function AppLayout() {
   const swipe = useMonthSwipe();
   const [sheet, setSheet] = React.useState<{ open: boolean; tx?: Transaction }>({ open: false });
   const [moreOpen, setMoreOpen] = React.useState(false);
+  const [addOpen, setAddOpen] = React.useState(false);
+  const [newCategoryOpen, setNewCategoryOpen] = React.useState(false);
 
   const openSheet = React.useCallback((tx?: Transaction) => setSheet({ open: true, tx }), []);
 
@@ -263,7 +330,15 @@ export function AppLayout() {
           </main>
         </div>
       </div>
-      <TabBar onAdd={() => openSheet()} onMore={() => setMoreOpen(true)} />
+      <TabBar onAdd={() => setAddOpen(true)} onMore={() => setMoreOpen(true)} />
+      <AddSheet
+        open={addOpen}
+        onOpenChange={setAddOpen}
+        onPick={(choice) => (choice === 'transaction' ? openSheet() : setNewCategoryOpen(true))}
+      />
+      <ResponsiveDialog open={newCategoryOpen} onOpenChange={setNewCategoryOpen} title="New category">
+        {newCategoryOpen && <CategoryForm category={null} onDone={() => setNewCategoryOpen(false)} />}
+      </ResponsiveDialog>
       <MoreSheet open={moreOpen} onOpenChange={setMoreOpen} />
       <TransactionSheet
         open={sheet.open}
