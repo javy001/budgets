@@ -1,0 +1,149 @@
+@import 'tailwindcss';
+@import 'tw-animate-css';
+
+/* Light is the base; html.dark (set before first paint, see index.html) switches every token.
+   Components use only these tokens, never raw hex values, so both themes stay in step. */
+@custom-variant dark (&:is(.dark *));
+
+:root {
+  --radius: 0.5rem;
+
+  --background: #fafafa;
+  --foreground: #18181b;
+  --sidebar: #ffffff;
+  --card: #ffffff;
+  --card-foreground: #18181b;
+  --popover: #ffffff;
+  --popover-foreground: #18181b;
+  --primary: #18181b;
+  --primary-foreground: #ffffff;
+  --secondary: #f4f4f5;
+  --secondary-foreground: #18181b;
+  --muted: #f4f4f5;
+  --muted-foreground: #52525b;
+  --accent: #f4f4f5; /* shadcn "accent" = hover/selected surface */
+  --accent-foreground: #18181b;
+  --destructive: #dc2626;
+  --border: #e4e4e7;
+  --input: #e4e4e7;
+  --ring: #2563eb;
+
+  /* Budget meaning */
+  --brand: #2563eb; /* on-track bars, income flows */
+  --brand-text: #1d4ed8; /* links and blue text: 4.5:1 on card and background */
+  --over: #ea580c; /* over-budget bars */
+  --over-text: #c2410c; /* over-budget text */
+  --income-text: #15803d;
+  --leftover: #16a34a;
+  --track: #f4f4f5; /* empty part of progress bars */
+  --chart-link-opacity: 0.16;
+  /* Category colors are stored once; dark mode lightens them so they read on dark cards */
+  --cat-tint: 0%;
+}
+
+.dark {
+  --background: #0c0c0e;
+  --foreground: #f4f4f5;
+  --sidebar: #131315;
+  --card: #18181b;
+  --card-foreground: #f4f4f5;
+  --popover: #1f1f23;
+  --popover-foreground: #f4f4f5;
+  --primary: #f4f4f5;
+  --primary-foreground: #18181b;
+  --secondary: #27272a;
+  --secondary-foreground: #f4f4f5;
+  --muted: #27272a;
+  --muted-foreground: #a1a1aa;
+  --accent: #27272a;
+  --accent-foreground: #f4f4f5;
+  --destructive: #ef4444;
+  --border: #2a2a2f;
+  --input: #3f3f46;
+  --ring: #60a5fa;
+
+  --brand: #3b82f6;
+  --brand-text: #60a5fa;
+  --over: #f97316;
+  --over-text: #fb923c;
+  --income-text: #4ade80;
+  --leftover: #22c55e;
+  --track: #27272a;
+  --chart-link-opacity: 0.24;
+  --cat-tint: 28%;
+}
+
+@theme inline {
+  --font-sans: 'Inter', ui-sans-serif, system-ui, sans-serif;
+
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 12px;
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-sidebar: var(--sidebar);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-brand: var(--brand);
+  --color-brand-text: var(--brand-text);
+  --color-over: var(--over);
+  --color-over-text: var(--over-text);
+  --color-income-text: var(--income-text);
+  --color-leftover: var(--leftover);
+  --color-track: var(--track);
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+  html {
+    color-scheme: light;
+    /* Native-feeling taps on phones: no gray flash, no double-tap zoom delay */
+    -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
+    -webkit-text-size-adjust: 100%;
+  }
+  html.dark {
+    /* Native controls (date input, scrollbars) follow the theme */
+    color-scheme: dark;
+  }
+  body {
+    @apply m-0 min-h-svh bg-background text-foreground font-sans text-[15px] leading-normal antialiased md:text-sm;
+    /* No rubber-band bounce revealing the page behind the app */
+    overscroll-behavior-y: none;
+  }
+  button:not(:disabled),
+  [role='button']:not(:disabled) {
+    cursor: pointer;
+  }
+  /* Figures line up in columns */
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

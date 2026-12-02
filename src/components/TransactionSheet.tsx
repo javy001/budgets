@@ -1,0 +1,190 @@
+import React from 'react';
+import { toast } from 'sonner';
+import { Trash2 } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
+import { centsToInput, parseDollarsToCents } from '@/lib/money';
+import { defaultDateFor } from '@/lib/month';
+import { tapFeedback } from '@/lib/haptics';
+import { useCategories, useSaveTransaction } from '../hooks/useBudgetData';
+import { useDeleteWithUndo } from '../hooks/useDeleteWithUndo';
+import { useMonth } from '../hooks/useMonth';
+import type { CategoryKind, Transaction } from '../types';
+import { CategoryPicker } from './CategoryPicker';
+import { DatePicker } from './DatePicker';
+import { Field } from './Field';
+import { ResponsiveDialog } from './ResponsiveDialog';
+
+interface Props {
+  open: boolean;
+  // The transaction being edited; undefined adds a new one
+  transaction?: Transaction;
+  onClose: () => void;
+}
+
+export function TransactionSheet({ open, transaction, onClose }: Props) {
+  return (
+    <ResponsiveDialog
+      open={open}
+      onOpenChange={(o) => !o && onClose()}
+      title={transaction ? 'Edit transaction' : 'Add transaction'}
+    >
+      {/* Keyed so each open starts from fresh form state */}
+      {open && <TransactionForm key={transaction?.id ?? 'new'} transaction={transaction} onDone={onClose} />}
+    </ResponsiveDialog>
+  );
+}
+
+function TransactionForm({ transaction, onDone }: { transaction?: Transaction; onDone: () => void }) {
+  const [month] = useMonth();
+  const categories = useCategories();
+  const save = useSaveTransaction();
+  const deleteWithUndo = useDeleteWithUndo();
+
+  const [kind, setKind] = React.useState<CategoryKind>(transaction?.category_kind ?? 'expense');
+  const [amount, setAmount] = React.useState(
+    transaction ? centsToInput(transaction.amount_cents) : '',
+  );
+  const [categoryId, setCategoryId] = React.useState(transaction?.category_id ?? '');
+  const [date, setDate] = React.useState(transaction?.date ?? defaultDateFor(month));
+  const [payee, setPayee] = React.useState(transaction?.payee ?? '');
+  const [note, setNote] = React.useState(transaction?.note ?? '');
+  const [submitted, setSubmitted] = React.useState(false);
+
+  const cents = parseDollarsToCents(amount);
+  const amountError = cents === null || cents === 0 ? 'Enter an amount, like 12.50' : undefined;
+  const categoryOfKind = categories.data?.find((c) => c.id === categoryId)?.kind === kind;
+  const categoryError = categoryOfKind ? undefined : 'Pick a category';
+
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault();
+    setSubmitted(true);
+    if (amountError || categoryError || cents === null) return;
+    save.mutate(
+      {
+        id: transaction?.id,
+        input: {
+          date,
+          amount_cents: cents,
+          category_id: categoryId,
+          payee: payee.trim() || null,
+          note: note.trim() || null,
+        },
+      },
+      {
+        onSuccess: () => {
+          tapFeedback();
+          toast.success(transaction ? 'Transaction updated' : 'Transaction added');
+          onDone();
+        },
+        onError: (err) => toast.error(err.message),
+      },
+    );
+  };
+
+  return (
+    <form onSubmit={submit} noValidate className="flex flex-col gap-4">
+      <ToggleGroup
+        type="single"
+        value={kind}
+        onValueChange={(v) => v && setKind(v as CategoryKind)}
+        aria-label="Type"
+        className="grid w-full grid-cols-2 rounded-lg bg-muted p-1"
+      >
+        {(['expense', 'income'] as const).map((k) => (
+          <ToggleGroupItem
+            key={k}
+            value={k}
+            className="h-10 rounded-md! text-[15px] font-medium capitalize text-muted-foreground data-[state=on]:bg-card data-[state=on]:text-foreground data-[state=on]:shadow-sm md:h-8 md:text-sm"
+          >
+            {k}
+          </ToggleGroupItem>
+        ))}
+      </ToggleGroup>
+
+      <Field label="Amount" htmlFor="tx-amount" error={submitted ? amountError : undefined}>
+        <div className="relative">
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-2xl font-semibold text-muted-foreground"
+          >
+            $
+          </span>
+          <Input
+            id="tx-amount"
+            inputMode="decimal"
+            enterKeyHint="next"
+            autoComplete="off"
+            placeholder="0.00"
+            // Straight to the number pad when adding; editing keeps the keyboard down
+            autoFocus={!transaction}
+            value={amount}
+            onChange={(e) => setAmount(e.target.value)}
+            aria-invalid={submitted && !!amountError}
+            className="h-14 pl-8 text-2xl! font-semibold tabular md:h-12"
+          />
+        </div>
+      </Field>
+
+      <Field label="Category" error={submitted ? categoryError : undefined}>
+        <CategoryPicker
+          categories={categories.data ?? []}
+          kind={kind}
+          value={categoryId}
+          onChange={setCategoryId}
+        />
+      </Field>
+
+      <Field label="Date" htmlFor="tx-date">
+        <DatePicker id="tx-date" value={date} onChange={setDate} />
+      </Field>
+
+      <Field label="Payee" htmlFor="tx-payee">
+        <Input
+          id="tx-payee"
+          value={payee}
+          maxLength={200}
+          autoComplete="off"
+          autoCapitalize="words"
+          enterKeyHint="next"
+          onChange={(e) => setPayee(e.target.value)}
+        />
+      </Field>
+
+      <Field label="Note (optional)" htmlFor="tx-note">
+        <Input
+          id="tx-note"
+          value={note}
+          maxLength={500}
+          autoComplete="off"
+          enterKeyHint="done"
+          onChange={(e) => setNote(e.target.value)}
+        />
+      </Field>
+
+      <div className="flex flex-col-reverse gap-2 pt-1 md:flex-row md:items-center">
+        {transaction && (
+          <Button
+            type="button"
+            variant="ghost"
+            className="text-destructive hover:text-destructive md:mr-auto"
+            onClick={() => {
+              deleteWithUndo(transaction);
+              onDone();
+            }}
+          >
+            <Trash2 />
+            Delete
+          </Button>
+        )}
+        <Button type="button" variant="outline" className="max-md:hidden md:ml-auto" onClick={onDone}>
+          Cancel
+        </Button>
+        <Button type="submit" size="lg" className="md:h-9 md:px-3" disabled={save.isPending}>
+          {save.isPending ? 'Saving…' : transaction ? 'Save changes' : 'Save transaction'}
+        </Button>
+      </div>
+    </form>
+  );
+}
