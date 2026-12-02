@@ -29,8 +29,11 @@ const flows: { value: Flow; label: string }[] = [
   { value: 'income', label: 'Income' },
 ];
 
+// Money in is positive, money out negative; a refund (negative expense) is money in
+const flowCents = (tx: Transaction) => (tx.category_kind === 'income' ? tx.amount_cents : -tx.amount_cents);
+const moneyIn = (tx: Transaction) => flowCents(tx) > 0;
 const signed = (tx: Transaction) =>
-  tx.category_kind === 'income' ? `+${formatCents(tx.amount_cents)}` : `−${formatCents(tx.amount_cents)}`;
+  moneyIn(tx) ? `+${formatCents(flowCents(tx))}` : formatCents(flowCents(tx));
 
 export function TransactionsPage() {
   const [month] = useMonth();
@@ -197,7 +200,7 @@ export function TransactionsPage() {
                             <span
                               className={cn(
                                 'shrink-0 font-semibold tabular',
-                                tx.category_kind === 'income' && 'text-income-text',
+                                moneyIn(tx) && 'text-income-text',
                               )}
                             >
                               {signed(tx)}
@@ -252,7 +255,7 @@ export function TransactionsPage() {
                       <td
                         className={cn(
                           'px-4 py-2.5 text-right font-semibold tabular',
-                          tx.category_kind === 'income' && 'text-income-text',
+                          moneyIn(tx) && 'text-income-text',
                         )}
                       >
                         {signed(tx)}

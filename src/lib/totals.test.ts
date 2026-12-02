@@ -59,6 +59,19 @@ describe('cashflowGraph', () => {
     expect(sum(into)).toBe(sum(out));
   });
 
+  it('brings in a category whose refunds outweigh its spending', () => {
+    const g = cashflowGraph([
+      line('Salary', 'income', 0, 1000),
+      line('Rent', 'expense', 0, 600),
+      line('Shop', 'expense', 0, -50),
+    ])!;
+    expect(g.links.find((l) => l.source === 'cat:Shop')?.value).toBe(50);
+    expect(g.links.find((l) => l.target === 'leftover')?.value).toBe(450);
+    const into = g.links.filter((l) => l.target === 'hub');
+    const out = g.links.filter((l) => l.source === 'hub');
+    expect(sum(into)).toBe(sum(out));
+  });
+
   it('balances with a left-over node', () => {
     const g = cashflowGraph([line('Salary', 'income', 0, 1000), line('Rent', 'expense', 0, 600)])!;
     const into = g.links.filter((l) => l.target === 'hub');

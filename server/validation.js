@@ -11,9 +11,12 @@ export const isDate = (v) => {
 
 const MAX_CENTS = 2_147_483_647; // Postgres integer
 
-// Transactions are always positive; planned amounts may be zero
+// Positive amounts; planned amounts may be zero
 export const isCents = (v, { allowZero = false } = {}) =>
   Number.isInteger(v) && v <= MAX_CENTS && (allowZero ? v >= 0 : v > 0);
+
+// A transaction's amount: anything but zero. Negative is a refund or reversal.
+export const isSignedCents = (v) => Number.isInteger(v) && v !== 0 && Math.abs(v) <= MAX_CENTS;
 
 export const isUuid = (v) =>
   typeof v === 'string' &&

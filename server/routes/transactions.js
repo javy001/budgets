@@ -3,10 +3,10 @@ import pool from '../db.js';
 import {
   PG_FOREIGN_KEY,
   cleanText,
-  isCents,
   isDate,
   isMonth,
   isOptionalText,
+  isSignedCents,
   isUuid,
   monthStart,
 } from '../validation.js';
@@ -44,7 +44,7 @@ router.get('/transactions', async (req, res) => {
 const checkFields = ({ date, amount_cents, category_id, card_id, payee, note }, partial) => {
   const has = (v) => !partial || v !== undefined;
   if (has(date) && !isDate(date)) return 'Date must be YYYY-MM-DD';
-  if (has(amount_cents) && !isCents(amount_cents)) return 'Amount must be more than zero';
+  if (has(amount_cents) && !isSignedCents(amount_cents)) return 'Amount can’t be zero';
   if (has(category_id) && !isUuid(category_id)) return 'Category is required';
   // Optional: null (or left out) means no card
   if (card_id !== undefined && card_id !== null && !isUuid(card_id)) return 'Unknown card';

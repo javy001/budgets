@@ -7,6 +7,7 @@ import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { centsToInput, parseDollarsToCents } from '@/lib/money';
 import { defaultDateFor } from '@/lib/month';
 import { tapFeedback } from '@/lib/haptics';
+import { cn } from '@/lib/utils';
 import { useCards, useCategories, useSaveTransaction } from '../hooks/useBudgetData';
 import { useAmountField } from '../hooks/useAmountField';
 import { useDeleteWithUndo } from '../hooks/useDeleteWithUndo';
@@ -47,8 +48,11 @@ function TransactionForm({ transaction, onDone }: { transaction?: Transaction; o
 
   const [kind, setKind] = React.useState<CategoryKind>(transaction?.category_kind ?? 'expense');
   const [amount, setAmount] = React.useState(
-    transaction ? centsToInput(transaction.amount_cents) : '',
+    transaction ? centsToInput(Math.abs(transaction.amount_cents)) : '',
   );
+  // A negative amount runs against the category: a refund on an expense, a
+  // correction to income
+  const [negative, setNegative] = React.useState((transaction?.amount_cents ?? 0) < 0);
   const [categoryId, setCategoryId] = React.useState(transaction?.category_id ?? '');
   const [cardId, setCardId] = React.useState<string | null>(transaction?.card_id ?? null);
   const [date, setDate] = React.useState(transaction?.date ?? defaultDateFor(month));
@@ -57,7 +61,8 @@ function TransactionForm({ transaction, onDone }: { transaction?: Transaction; o
   const [submitted, setSubmitted] = React.useState(false);
 
   const amountField = useAmountField(amount, setAmount);
-  const cents = parseDollarsToCents(amount);
+  const magnitude = parseDollarsToCents(amount);
+  const cents = magnitude === null ? null : negative ? -magnitude : magnitude;
   const amountError = cents === null || cents === 0 ? 'Enter an amount, like 12.50' : undefined;
   const categoryOfKind = categories.data?.find((c) => c.id === categoryId)?.kind === kind;
   const categoryError = categoryOfKind ? undefined : 'Pick a category';
@@ -115,7 +120,7 @@ function TransactionForm({ transaction, onDone }: { transaction?: Transaction; o
             aria-hidden="true"
             className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-2xl font-semibold text-muted-foreground"
           >
-            $
+            {negative ? '−$' : '$'}
           </span>
           <Input
             id="tx-amount"
@@ -126,10 +131,40 @@ function TransactionForm({ transaction, onDone }: { transaction?: Transaction; o
             // Straight to the number pad when adding; editing keeps the keyboard down
             autoFocus={!transaction}
             {...amountField}
+            // Typing "-" flips the sign (phone number pads have no minus key: use the button)
+            onKeyDown={(e) => {
+              if (e.key === '-') {
+                e.preventDefault();
+                setNegative((n) => !n);
+              }
+            }}
             aria-invalid={submitted && !!amountError}
-            className="h-14 pl-8 text-2xl! font-semibold tabular md:h-12"
+            className={cn(
+              'h-14 pr-24 text-2xl! font-semibold tabular md:h-12',
+              negative ? 'pl-12' : 'pl-8',
+            )}
           />
+          <button
+            type="button"
+            aria-pressed={negative}
+            onClick={() => setNegative((n) => !n)}
+            className={cn(
+              'absolute top-1/2 right-2 -translate-y-1/2 rounded-md border px-2.5 py-1 text-sm font-medium transition-colors',
+              negative
+                ? 'border-transparent bg-foreground text-background'
+                : 'border-border text-muted-foreground hover:text-foreground',
+            )}
+          >
+            {kind === 'expense' ? 'Refund' : 'Negative'}
+          </button>
         </div>
+        {negative && (
+          <p className="m-0 text-xs text-muted-foreground">
+            {kind === 'expense'
+              ? 'Money back: this lowers what the category has spent.'
+              : 'Taken back: this lowers what the category has earned.'}
+          </p>
+        )}
       </Field>
 
       <Field label="Category" error={submitted ? categoryError : undefined}>

@@ -56,10 +56,17 @@ export function cashflowGraph(lines: BudgetLine[], carryover = 0) {
   const nodes: CashflowNode[] = [];
   const links: { source: string; target: string; value: number }[] = [];
   const hub = 'hub';
-  const t = monthTotals(lines);
-  if (t.income === 0 && t.spent === 0) return undefined;
-  const income = t.income + Math.max(carryover, 0);
-  const spent = t.spent + Math.max(-carryover, 0);
+  // A category whose refunds outweigh its spending this month brings money in
+  // (and an income category that went negative takes it out), so each line
+  // flows by the sign of what it did
+  const flow = (l: BudgetLine) => (l.kind === 'income' ? l.actual_cents : -l.actual_cents);
+  let income = Math.max(carryover, 0);
+  let spent = Math.max(-carryover, 0);
+  for (const l of lines) {
+    if (flow(l) > 0) income += flow(l);
+    else spent -= flow(l);
+  }
+  if (income === 0 && spent === 0) return undefined;
 
   if (carryover > 0) {
     nodes.push({ id: CARRY_IN, label: 'Carried over', kind: 'income' });
@@ -67,7 +74,7 @@ export function cashflowGraph(lines: BudgetLine[], carryover = 0) {
   }
 
   for (const l of lines) {
-    if (l.actual_cents <= 0) continue;
+    if (l.actual_cents === 0) continue;
     const id = `cat:${l.category_id}`;
     nodes.push({
       id,
@@ -77,9 +84,9 @@ export function cashflowGraph(lines: BudgetLine[], carryover = 0) {
       over: l.kind === 'expense' && l.planned_cents > 0 && l.actual_cents > l.planned_cents,
     });
     links.push(
-      l.kind === 'income'
-        ? { source: id, target: hub, value: l.actual_cents }
-        : { source: hub, target: id, value: l.actual_cents },
+      flow(l) > 0
+        ? { source: id, target: hub, value: flow(l) }
+        : { source: hub, target: id, value: -flow(l) },
     );
   }
   if (carryover < 0) {
