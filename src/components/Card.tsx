@@ -49,7 +49,7 @@ export function StatTile({
   );
 }
 
-// Plan progress: blue while on track, orange once past the plan
+// Plan progress: blue while on track, red once past the plan
 export function ProgressBar({
   percent,
   over,

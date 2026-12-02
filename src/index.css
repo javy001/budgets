@@ -31,8 +31,8 @@
   /* Budget meaning */
   --brand: #2563eb; /* on-track bars, income flows */
   --brand-text: #1d4ed8; /* links and blue text: 4.5:1 on card and background */
-  --over: #ea580c; /* over-budget bars */
-  --over-text: #c2410c; /* over-budget text */
+  --over: #ed5454; /* over-budget bars */
+  --over-text: #ed5454; /* over-budget text */
   --income-text: #15803d;
   --leftover: #16a34a;
   --track: #f4f4f5; /* empty part of progress bars */
@@ -64,8 +64,8 @@
 
   --brand: #3b82f6;
   --brand-text: #60a5fa;
-  --over: #f97316;
-  --over-text: #fb923c;
+  --over: #ed5454;
+  --over-text: #ed5454;
   --income-text: #4ade80;
   --leftover: #22c55e;
   --track: #27272a;
