@@ -89,7 +89,7 @@ function useSectionLink() {
 function Sidebar() {
   const link = useSectionLink();
   return (
-    <aside className="sticky top-0 hidden h-svh w-60 shrink-0 flex-col border-r bg-sidebar md:flex">
+    <aside className="hidden h-dvh w-60 shrink-0 flex-col border-r bg-sidebar md:flex">
       <div className="flex h-16 items-center gap-2.5 px-5">
         <span className="inline-flex size-8 items-center justify-center rounded-lg bg-primary text-primary-foreground">
           <Wallet className="size-[18px]" />
@@ -297,17 +297,20 @@ export function AppLayout() {
   const [newCategoryOpen, setNewCategoryOpen] = React.useState(false);
 
   const openSheet = React.useCallback((tx?: Transaction) => setSheet({ open: true, tx }), []);
+  const scrollRef = React.useRef<HTMLDivElement>(null);
 
   // Each section starts at the top, like switching screens in a native app
   React.useEffect(() => {
-    window.scrollTo(0, 0);
+    scrollRef.current?.scrollTo(0, 0);
   }, [pathname]);
 
   return (
     <TransactionSheetContext.Provider value={openSheet}>
-      <div className="flex min-h-svh">
+      {/* The page itself never scrolls; this column does. On an iPhone home-screen app,
+          fixed elements drift with document scrolling, so the tab bar would scroll away. */}
+      <div className="flex h-dvh overflow-hidden">
         <Sidebar />
-        <div className="flex min-w-0 flex-1 flex-col">
+        <div ref={scrollRef} className="flex min-w-0 flex-1 flex-col overflow-y-auto overscroll-y-none">
           <header className="sticky top-0 z-30 border-b bg-background/85 pt-[env(safe-area-inset-top)] backdrop-blur-lg">
             <div className="mx-auto flex h-14 w-full max-w-6xl items-center gap-2 px-4 md:h-16 md:px-8">
               <h1 className="m-0 truncate text-lg font-semibold tracking-tight md:text-2xl">
