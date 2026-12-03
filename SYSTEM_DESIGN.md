@@ -127,7 +127,8 @@ with both is a **billed card** (see [Credit cards](#credit-cards)).
 | `card_id` | optional; null means cash or debit |
 | `bill_id` | optional; the bill this paid. A foreign key on `(bill_id, category_id)` makes it one of the transaction's category's bills |
 | `payee`, `note` | optional text, at most 200 and 500 characters |
-| `created_at` | for "recently used" ordering and same-day order |
+| `created_at` | when it was entered; for "recently used" ordering |
+| `sort_time` | its order within its day, latest first. Starts as when it was entered (migration 010 copied `created_at`); dragging gives the day new times in the dropped order, and moving it to another date puts it at that day's top |
 
 ### `budgets`
 
@@ -301,9 +302,10 @@ Everything is under `/api`, uses JSON, and needs a session, except `/api/auth/*`
 | PUT | `/cards/order` | `{ ids }` |
 | PATCH | `/cards/:id` | Partial update; billing days are sent as a pair |
 | DELETE | `/cards/:id` | Only when unused (409 otherwise) |
-| GET | `/transactions?month=YYYY-MM[&category=id]` | Newest first, joined with category, card and bill |
+| GET | `/transactions?month=YYYY-MM[&category=id]` | Newest day first, each day by `sort_time`, joined with category, card and bill |
 | POST | `/transactions` | Create; `amount_cents` is any non-zero integer, `bill_id` optional |
-| PATCH | `/transactions/:id` | Partial update |
+| PUT | `/transactions/order` | `{ date, ids }`: one whole day, top first. Moves any of them onto `date` and sets their `sort_time`s; 409 if the day has others not listed |
+| PATCH | `/transactions/:id` | Partial update; a new date puts it at the top of that day |
 | DELETE | `/transactions/:id` | 204 |
 | GET | `/budgets/:month` | Budget lines: plan + actuals per category, `in_plan`, and the category's `bills` with `paid_cents` |
 | PUT | `/budgets/:month` | `{ lines: [{ category_id, planned_cents }] }` upserts amounts |
@@ -342,6 +344,13 @@ client doesn't need to fetch again.
   category, card, note, amount) with each day's header spanning it. Day headers
   stick below the app header while their day scrolls past; the desktop table
   has no horizontal scroll (that would stop them sticking), so columns wrap.
+- **Moving transactions**: each row has a grip. Dragging it (mouse or touch;
+  the page scrolls near the edges) reorders within the day, or drops onto
+  another day shown and takes that day's date. With the grip focused, the up and
+  down arrow keys move one place at a time, crossing into the next day at its
+  ends. Only days with transactions this month can take one. The grips hide
+  while any filter or search is on, since reordering needs the whole day on
+  screen. The list updates right away; a failed save refetches it.
 - **Phones** (below 768px): a bottom tab bar with a "+" button (the first three
   sections are tabs; the rest are under More), dialogs become bottom sheets,
   transactions swipe left to delete, and swiping sideways changes month.

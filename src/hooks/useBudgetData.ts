@@ -119,6 +119,22 @@ export function useSaveTransaction() {
   });
 }
 
+// Saves one day's order (and the date of a transaction dragged onto it). The list
+// shows the new order right away; a failure refetches the real one.
+export function useOrderTransactions(month: Month) {
+  const qc = useQueryClient();
+  const invalidate = useInvalidateMoney();
+  return useMutation({
+    mutationFn: ({ date, ids }: { date: string; ids: string[]; next: Transaction[] }) =>
+      api<void>('/transactions/order', { method: 'PUT', body: { date, ids } }),
+    onMutate: async ({ next }) => {
+      await qc.cancelQueries({ queryKey: keys.transactions(month) });
+      qc.setQueryData(keys.transactions(month), next);
+    },
+    onSettled: invalidate,
+  });
+}
+
 export function useDeleteTransaction() {
   const invalidate = useInvalidateMoney();
   return useMutation({

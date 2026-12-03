@@ -36,7 +36,7 @@ router.get('/transactions', async (req, res) => {
     where += ` AND t.category_id = $2`;
   }
   const { rows } = await pool.query(
-    `${SELECT} WHERE ${where} ORDER BY t.date DESC, t.created_at DESC`,
+    `${SELECT} WHERE ${where} ORDER BY t.date DESC, t.sort_time DESC`,
     values,
   );
   res.json(rows);
@@ -75,6 +75,51 @@ router.post('/transactions', async (req, res) => {
   }
 });
 
+// PUT /transactions/order { date, ids }: one day's transactions, top first.
+// Moves any of them from another day onto this date, and gives each a new
+// sort_time that keeps this order. ids must be the whole day, or nothing changes.
+router.put('/transactions/order', async (req, res) => {
+  const { date, ids } = req.body ?? {};
+  if (!isDate(date)) return res.status(400).json({ error: 'Date must be YYYY-MM-DD' });
+  if (!Array.isArray(ids) || ids.length === 0 || ids.length > 1000 || !ids.every(isUuid)) {
+    return res.status(400).json({ error: 'ids must list the day’s transactions' });
+  }
+  if (new Set(ids).size !== ids.length) return res.status(400).json({ error: 'ids lists one twice' });
+
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    // The first id gets now() and each next one a millisecond earlier, so the
+    // day keeps this order and anything entered later still lands on top
+    const { rowCount } = await client.query(
+      `UPDATE budget.transactions t
+       SET date = $1, sort_time = now() - (o.i * interval '1 millisecond')
+       FROM unnest($2::uuid[]) WITH ORDINALITY AS o(id, i)
+       WHERE t.id = o.id`,
+      [date, ids],
+    );
+    if (rowCount !== ids.length) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ error: 'Transaction not found' });
+    }
+    const { rows } = await client.query(
+      'SELECT count(*)::int AS others FROM budget.transactions WHERE date = $1 AND NOT (id = ANY($2::uuid[]))',
+      [date, ids],
+    );
+    if (rows[0].others > 0) {
+      await client.query('ROLLBACK');
+      return res.status(409).json({ error: 'That day changed since the list loaded. Try again.' });
+    }
+    await client.query('COMMIT');
+    res.status(204).end();
+  } catch (err) {
+    await client.query('ROLLBACK');
+    throw err;
+  } finally {
+    client.release();
+  }
+});
+
 router.patch('/transactions/:id', async (req, res) => {
   const { id } = req.params;
   if (!isUuid(id)) return res.status(404).json({ error: 'Transaction not found' });
@@ -88,6 +133,10 @@ router.patch('/transactions/:id', async (req, res) => {
     const value = column === 'payee' || column === 'note' ? cleanText(req.body[column]) : req.body[column];
     values.push(value);
     sets.push(`${column} = $${values.length}`);
+    // A new date puts it at the top of its new day, as if just entered
+    if (column === 'date') {
+      sets.push(`sort_time = CASE WHEN date = $${values.length}::date THEN sort_time ELSE now() END`);
+    }
     // A new category without a bill given keeps the bill only if it's one of the new category's
     if (column === 'category_id' && req.body.bill_id === undefined) {
       sets.push(

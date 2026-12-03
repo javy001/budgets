@@ -1,5 +1,6 @@
 import React from 'react';
-import { Pencil, Search } from 'lucide-react';
+import { GripVertical, Pencil, Search } from 'lucide-react';
+import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {
@@ -10,15 +11,18 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { swatchStyle, tintStyle } from '@/lib/category';
+import { groupByDay, moveTransaction, type Slot } from '@/lib/dayOrder';
+import { tapFeedback } from '@/lib/haptics';
 import { formatCents } from '@/lib/money';
 import { dayLabel, monthLabel } from '@/lib/month';
 import { cn } from '@/lib/utils';
 import { Card, EmptyState } from '../components/Card';
 import { SwipeRow } from '../components/SwipeRow';
-import { useCards, useCategories, useTransactions } from '../hooks/useBudgetData';
+import { useCards, useCategories, useOrderTransactions, useTransactions } from '../hooks/useBudgetData';
 import { useCategoryFilter } from '../hooks/useCategoryFilter';
 import { useDeleteWithUndo } from '../hooks/useDeleteWithUndo';
 import { useMonth } from '../hooks/useMonth';
+import { useTransactionDrag } from '../hooks/useTransactionDrag';
 import { useOpenTransactionSheet } from '../hooks/useTransactionSheet';
 import type { Transaction } from '../types';
 import { PageError } from './PageStatus';
@@ -67,12 +71,32 @@ export function TransactionsPage() {
   const totalOut = all.filter((t) => t.category_kind === 'expense').reduce((a, t) => a + t.amount_cents, 0);
 
   // Grouped under a header per day, newest first as the API returns them
-  const byDay = shown.reduce<[string, Transaction[]][]>((groups, tx) => {
-    const last = groups.at(-1);
-    if (last && last[0] === tx.date) last[1].push(tx);
-    else groups.push([tx.date, [tx]]);
-    return groups;
-  }, []);
+  const byDay = groupByDay(shown);
+
+  // Reordering needs every transaction of a day on screen, so not while filtered
+  const order = useOrderTransactions(month);
+  const [announcement, setAnnouncement] = React.useState('');
+  const filtered = flow !== 'all' || category !== 'any' || card !== 'any' || q !== '';
+  const reorderable = !filtered && all.length > 1;
+  const onMove = (id: string, slot: Slot) => {
+    const next = moveTransaction(all, id, slot);
+    const ids = next.filter((t) => t.date === slot.date).map((t) => t.id);
+    order.mutate({ date: slot.date, ids, next }, { onError: (err) => toast.error(err.message) });
+    tapFeedback();
+    const tx = all.find((t) => t.id === id);
+    setAnnouncement(
+      `${tx?.payee ?? tx?.category_name} moved to ${dayLabel(slot.date)}, position ${slot.index + 1} of ${ids.length}`,
+    );
+  };
+  const { draggingId, offset, lineAfter, gripProps } = useTransactionDrag(all, onMove);
+  const dragStyle = (id: string) =>
+    draggingId === id ? { transform: `translateY(${offset}px)` } : undefined;
+  const gripLabel = (tx: Transaction) =>
+    `Move ${tx.payee ?? tx.category_name}. Use the up and down arrow keys.`;
+  const gripClass =
+    'flex shrink-0 cursor-grab touch-none items-center justify-center text-muted-foreground outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 active:cursor-grabbing';
+  // The drop line, under a day's header
+  const lineUnder = 'shadow-[inset_0_-2px_0_var(--color-primary)]!';
 
   if (transactions.isError) return <PageError error={transactions.error} onRetry={transactions.refetch} />;
 
@@ -165,51 +189,83 @@ export function TransactionsPage() {
           </EmptyState>
         ) : (
           <>
-            {/* Phones: day groups, tap to edit, swipe left to delete */}
-            <div className="md:hidden">
+            {/* Phones: day groups, tap to edit, swipe left to delete, drag the grip to move */}
+            <div className="md:hidden" data-tx-list>
               {byDay.map(([date, txs]) => (
-                <section key={date} aria-label={dayLabel(date)}>
-                  <h2 className="sticky top-[calc(3.5rem+env(safe-area-inset-top))] z-10 m-0 border-b bg-muted/90 px-4 py-1.5 text-xs font-semibold tracking-wide text-muted-foreground uppercase backdrop-blur">
+                <section key={date} aria-label={dayLabel(date)} data-day={date}>
+                  <h2
+                    data-day-header
+                    className={cn(
+                      'sticky top-[calc(3.5rem+env(safe-area-inset-top))] z-10 m-0 border-b bg-muted/90 px-4 py-1.5 text-xs font-semibold tracking-wide text-muted-foreground uppercase backdrop-blur',
+                      lineAfter === `day:${date}` && lineUnder,
+                    )}
+                  >
                     {dayLabel(date)}
                   </h2>
                   <ul className="m-0 list-none p-0">
                     {txs.map((tx) => (
-                      <li key={tx.id} className="border-b last:border-b-0">
-                        <SwipeRow
-                          onDelete={() => deleteWithUndo(tx)}
-                          deleteLabel={`Delete ${tx.payee ?? tx.category_name}`}
-                        >
+                      <li
+                        key={tx.id}
+                        data-tx-id={tx.id}
+                        style={dragStyle(tx.id)}
+                        className={cn(
+                          'relative flex border-b bg-card last:border-b-0',
+                          draggingId === tx.id && 'z-20 shadow-lg',
+                          lineAfter === tx.id &&
+                            'after:absolute after:inset-x-0 after:-bottom-px after:z-10 after:h-0.5 after:bg-primary',
+                        )}
+                      >
+                        {reorderable && (
                           <button
                             type="button"
-                            onClick={() => openSheet(tx)}
-                            className="flex min-h-16 w-full items-center gap-3 px-4 py-2.5 text-left active:bg-accent"
+                            aria-label={gripLabel(tx)}
+                            data-no-month-swipe
+                            className={cn(gripClass, 'w-9')}
+                            {...gripProps(tx.id)}
                           >
-                            <span
-                              className="flex size-9 shrink-0 items-center justify-center rounded-full text-sm font-semibold text-foreground"
-                              style={tintStyle(tx.category_color)}
-                              aria-hidden="true"
-                            >
-                              {tx.category_name.slice(0, 1)}
-                            </span>
-                            <span className="flex min-w-0 flex-1 flex-col">
-                              <span className="truncate font-medium">{tx.payee ?? tx.category_name}</span>
-                              <span className="truncate text-[13px] text-muted-foreground">
-                                {tx.category_name}
-                                {tx.bill_name ? ` · ${tx.bill_name} bill` : ''}
-                                {tx.card_name ? ` · ${tx.card_name}` : ''}
-                                {tx.note ? ` · ${tx.note}` : ''}
-                              </span>
-                            </span>
-                            <span
+                            <GripVertical className="size-4" />
+                          </button>
+                        )}
+                        <div className="min-w-0 flex-1">
+                          <SwipeRow
+                            onDelete={() => deleteWithUndo(tx)}
+                            deleteLabel={`Delete ${tx.payee ?? tx.category_name}`}
+                          >
+                            <button
+                              type="button"
+                              onClick={() => openSheet(tx)}
                               className={cn(
-                                'shrink-0 font-semibold tabular',
-                                moneyIn(tx) && 'text-income-text',
+                                'flex min-h-16 w-full items-center gap-3 py-2.5 pr-4 text-left active:bg-accent',
+                                reorderable ? 'pl-0' : 'pl-4',
                               )}
                             >
-                              {signed(tx)}
-                            </span>
-                          </button>
-                        </SwipeRow>
+                              <span
+                                className="flex size-9 shrink-0 items-center justify-center rounded-full text-sm font-semibold text-foreground"
+                                style={tintStyle(tx.category_color)}
+                                aria-hidden="true"
+                              >
+                                {tx.category_name.slice(0, 1)}
+                              </span>
+                              <span className="flex min-w-0 flex-1 flex-col">
+                                <span className="truncate font-medium">{tx.payee ?? tx.category_name}</span>
+                                <span className="truncate text-[13px] text-muted-foreground">
+                                  {tx.category_name}
+                                  {tx.bill_name ? ` · ${tx.bill_name} bill` : ''}
+                                  {tx.card_name ? ` · ${tx.card_name}` : ''}
+                                  {tx.note ? ` · ${tx.note}` : ''}
+                                </span>
+                              </span>
+                              <span
+                                className={cn(
+                                  'shrink-0 font-semibold tabular',
+                                  moneyIn(tx) && 'text-income-text',
+                                )}
+                              >
+                                {signed(tx)}
+                              </span>
+                            </button>
+                          </SwipeRow>
+                        </div>
                       </li>
                     ))}
                   </ul>
@@ -219,11 +275,18 @@ export function TransactionsPage() {
 
             {/* Desktop: a table, one body per day. No horizontal scroll wrapper: it would
                 stop the day headers sticking to the page, so columns wrap instead. */}
-            <div className="hidden md:block">
+            <div className="hidden md:block" data-tx-list>
               <table className="w-full border-collapse text-sm">
                 <thead>
                   <tr className="bg-muted/50 text-left text-xs tracking-wide text-muted-foreground uppercase">
-                    <th scope="col" className="px-6 py-3 font-medium">Payee</th>
+                    {reorderable && (
+                      <th scope="col" className="w-10 py-3">
+                        <span className="sr-only">Move</span>
+                      </th>
+                    )}
+                    <th scope="col" className={cn('py-3 pr-6 font-medium', reorderable ? 'pl-2' : 'pl-6')}>
+                      Payee
+                    </th>
                     <th scope="col" className="px-4 py-3 font-medium">Category</th>
                     <th scope="col" className="px-4 py-3 font-medium">Card</th>
                     <th scope="col" className="px-4 py-3 font-medium">Note</th>
@@ -234,19 +297,45 @@ export function TransactionsPage() {
                   </tr>
                 </thead>
                 {byDay.map(([date, txs]) => (
-                  <tbody key={date}>
-                    <tr className="border-t">
+                  <tbody key={date} data-day={date}>
+                    <tr className="border-t" data-day-header>
                       <th
                         scope="colgroup"
-                        colSpan={6}
-                        className="sticky top-[calc(4rem+env(safe-area-inset-top))] z-10 bg-muted/90 px-6 py-1.5 text-left text-xs font-semibold tracking-wide text-muted-foreground uppercase shadow-[inset_0_-1px_0_var(--color-border)] backdrop-blur"
+                        colSpan={reorderable ? 7 : 6}
+                        className={cn(
+                          'sticky top-[calc(4rem+env(safe-area-inset-top))] z-10 bg-muted/90 px-6 py-1.5 text-left text-xs font-semibold tracking-wide text-muted-foreground uppercase shadow-[inset_0_-1px_0_var(--color-border)] backdrop-blur',
+                          lineAfter === `day:${date}` && lineUnder,
+                        )}
                       >
                         {dayLabel(date)}
                       </th>
                     </tr>
                     {txs.map((tx) => (
-                      <tr key={tx.id} className="border-t hover:bg-muted/40">
-                        <td className="px-6 py-2.5 font-medium">{tx.payee ?? '—'}</td>
+                      <tr
+                        key={tx.id}
+                        data-tx-id={tx.id}
+                        style={dragStyle(tx.id)}
+                        className={cn(
+                          'border-t hover:bg-muted/40',
+                          draggingId === tx.id && 'relative z-20 bg-card shadow-lg',
+                          lineAfter === tx.id && '[&>td]:shadow-[inset_0_-2px_0_var(--color-primary)]',
+                        )}
+                      >
+                        {reorderable && (
+                          <td className="py-1 pl-2">
+                            <button
+                              type="button"
+                              aria-label={gripLabel(tx)}
+                              className={cn(gripClass, 'size-9 rounded-md')}
+                              {...gripProps(tx.id)}
+                            >
+                              <GripVertical className="size-4" />
+                            </button>
+                          </td>
+                        )}
+                        <td className={cn('py-2.5 pr-6 font-medium', reorderable ? 'pl-2' : 'pl-6')}>
+                          {tx.payee ?? '—'}
+                        </td>
                         <td className="px-4 py-2.5">
                           <span className="inline-flex items-center gap-1.5 rounded-full bg-muted px-2.5 py-0.5 text-[13px] font-medium">
                             <span className="size-2 rounded-[2px]" style={swatchStyle(tx.category_color)} />
@@ -305,6 +394,9 @@ export function TransactionsPage() {
           </div>
         )}
       </Card>
+      <div aria-live="polite" className="sr-only">
+        {announcement}
+      </div>
     </>
   );
 }
