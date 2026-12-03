@@ -80,10 +80,18 @@ function ThemeSwitch({ className }: { className?: string }) {
   );
 }
 
-// Links keep ?month so switching sections stays on the month being viewed
+// Links keep ?month and ?group so switching sections stays on the month being
+// viewed; page-only filters like ?category stay behind
 function useSectionLink() {
   const { search } = useLocation();
-  return (to: string) => ({ pathname: to, search });
+  const current = new URLSearchParams(search);
+  const kept = new URLSearchParams();
+  for (const key of ['month', 'group']) {
+    const value = current.get(key);
+    if (value) kept.set(key, value);
+  }
+  const keptSearch = kept.size ? `?${kept}` : '';
+  return (to: string) => ({ pathname: to, search: keptSearch });
 }
 
 function Sidebar() {

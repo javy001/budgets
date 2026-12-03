@@ -32,6 +32,7 @@ import {
   useSetPlan,
   useUpdateCategory,
 } from '../hooks/useBudgetData';
+import { categoryTransactionsHref } from '../hooks/useCategoryFilter';
 import { useGroupBy } from '../hooks/useGroupBy';
 import { useMonth } from '../hooks/useMonth';
 import type { BudgetLine, Category, CategoryKind } from '../types';
@@ -264,6 +265,8 @@ function BudgetSection({
   isIncome?: boolean;
   action?: React.ReactNode;
 }) {
+  const { search } = useLocation();
+  const txHref = (l: BudgetLine) => categoryTransactionsHref(search, l.category_id);
   const planned = lines.reduce((a, l) => a + l.planned_cents, 0);
   const actual = lines.reduce((a, l) => a + l.actual_cents, 0);
   const plannedLabel = isIncome ? 'Expected' : 'Planned';
@@ -312,7 +315,13 @@ function BudgetSection({
               <div className="flex items-center gap-3">
                 <span className="size-3 shrink-0 rounded-[4px]" style={swatchStyle(l.color)} />
                 <span className="flex min-w-0 flex-1 flex-col">
-                  <span className="truncate font-medium">{l.name}</span>
+                  <Link
+                    to={txHref(l)}
+                    title={`${l.name} transactions`}
+                    className="truncate font-medium hover:underline"
+                  >
+                    {l.name}
+                  </Link>
                   {scheduleText(l, month) && (
                     <span className="text-[13px] text-muted-foreground">{scheduleText(l, month)}</span>
                   )}
@@ -390,10 +399,14 @@ function BudgetSection({
               return (
                 <tr key={l.category_id} className="border-t">
                   <td className="px-6 py-2">
-                    <span className="inline-flex items-center gap-2.5 font-medium">
+                    <Link
+                      to={txHref(l)}
+                      title={`${l.name} transactions`}
+                      className="inline-flex items-center gap-2.5 font-medium hover:underline"
+                    >
                       <span className="size-2.5 rounded-[3px]" style={swatchStyle(l.color)} />
                       {l.name}
-                    </span>
+                    </Link>
                     {scheduleText(l, month) && (
                       <span className="block pl-5 text-xs text-muted-foreground">{scheduleText(l, month)}</span>
                     )}

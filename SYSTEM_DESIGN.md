@@ -324,7 +324,10 @@ client doesn't need to fetch again.
   `/transactions`, Trends `/trends`, Categories `/categories` (which also
   manages bills and cards). Any other path redirects to `/`.
 - **State in the URL**: `?month=YYYY-MM` (left out for the current month) and
-  `?group=card`. Links between pages keep both.
+  `?group=card`. Links between pages keep both. Transactions also reads
+  `?category=id` as its category filter; the section links leave it behind.
+- **Budget → Transactions**: a category's name on the Budget page links to
+  that month's transactions filtered to the category.
 - **Data**: every query and mutation is in `src/hooks/useBudgetData.ts`. Each
   write invalidates every query it can affect (for example, saving a transaction
   refreshes transactions, budget, carry-over, reports, categories, cards and

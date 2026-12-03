@@ -16,6 +16,7 @@ import { cn } from '@/lib/utils';
 import { Card, EmptyState } from '../components/Card';
 import { SwipeRow } from '../components/SwipeRow';
 import { useCards, useCategories, useTransactions } from '../hooks/useBudgetData';
+import { useCategoryFilter } from '../hooks/useCategoryFilter';
 import { useDeleteWithUndo } from '../hooks/useDeleteWithUndo';
 import { useMonth } from '../hooks/useMonth';
 import { useOpenTransactionSheet } from '../hooks/useTransactionSheet';
@@ -43,7 +44,7 @@ export function TransactionsPage() {
   const openSheet = useOpenTransactionSheet();
   const deleteWithUndo = useDeleteWithUndo();
   const [flow, setFlow] = React.useState<Flow>('all');
-  const [category, setCategory] = React.useState('any');
+  const [category, setCategory] = useCategoryFilter();
   // 'any', 'none' (no card), or a card id
   const [card, setCard] = React.useState('any');
   const [query, setQuery] = React.useState('');
