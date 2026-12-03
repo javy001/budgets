@@ -11,7 +11,7 @@ import {
 } from '@/components/ui/select';
 import { swatchStyle, tintStyle } from '@/lib/category';
 import { formatCents } from '@/lib/money';
-import { dayLabel, monthLabel, shortDayLabel } from '@/lib/month';
+import { dayLabel, monthLabel } from '@/lib/month';
 import { cn } from '@/lib/utils';
 import { Card, EmptyState } from '../components/Card';
 import { SwipeRow } from '../components/SwipeRow';
@@ -66,7 +66,7 @@ export function TransactionsPage() {
   const totalIn = all.filter((t) => t.category_kind === 'income').reduce((a, t) => a + t.amount_cents, 0);
   const totalOut = all.filter((t) => t.category_kind === 'expense').reduce((a, t) => a + t.amount_cents, 0);
 
-  // Phones: grouped under a header per day
+  // Grouped under a header per day, newest first as the API returns them
   const byDay = shown.reduce<[string, Transaction[]][]>((groups, tx) => {
     const last = groups.at(-1);
     if (last && last[0] === tx.date) last[1].push(tx);
@@ -217,13 +217,13 @@ export function TransactionsPage() {
               ))}
             </div>
 
-            {/* Desktop: a table */}
-            <div className="hidden overflow-x-auto md:block">
-              <table className="w-full min-w-[820px] border-collapse text-sm">
+            {/* Desktop: a table, one body per day. No horizontal scroll wrapper: it would
+                stop the day headers sticking to the page, so columns wrap instead. */}
+            <div className="hidden md:block">
+              <table className="w-full border-collapse text-sm">
                 <thead>
                   <tr className="bg-muted/50 text-left text-xs tracking-wide text-muted-foreground uppercase">
-                    <th scope="col" className="w-28 px-6 py-3 font-medium">Date</th>
-                    <th scope="col" className="px-4 py-3 font-medium">Payee</th>
+                    <th scope="col" className="px-6 py-3 font-medium">Payee</th>
                     <th scope="col" className="px-4 py-3 font-medium">Category</th>
                     <th scope="col" className="px-4 py-3 font-medium">Card</th>
                     <th scope="col" className="px-4 py-3 font-medium">Note</th>
@@ -233,52 +233,62 @@ export function TransactionsPage() {
                     </th>
                   </tr>
                 </thead>
-                <tbody>
-                  {shown.map((tx) => (
-                    <tr key={tx.id} className="border-t hover:bg-muted/40">
-                      <td className="px-6 py-2.5 text-muted-foreground tabular">{shortDayLabel(tx.date)}</td>
-                      <td className="px-4 py-2.5 font-medium">{tx.payee ?? '—'}</td>
-                      <td className="px-4 py-2.5">
-                        <span className="inline-flex items-center gap-1.5 rounded-full bg-muted px-2.5 py-0.5 text-[13px] font-medium">
-                          <span className="size-2 rounded-[2px]" style={swatchStyle(tx.category_color)} />
-                          {tx.category_name}
-                        </span>
-                        {tx.bill_name && (
-                          <span className="ml-2 text-[13px] text-muted-foreground">{tx.bill_name} bill</span>
-                        )}
-                      </td>
-                      <td className="px-4 py-2.5">
-                        {tx.card_name ? (
-                          <span className="inline-flex items-center gap-1.5 text-[13px]">
-                            <span className="size-2 rounded-[2px]" style={swatchStyle(tx.card_color ?? '#71717a')} />
-                            {tx.card_name}
-                          </span>
-                        ) : (
-                          <span className="text-muted-foreground">—</span>
-                        )}
-                      </td>
-                      <td className="px-4 py-2.5 text-muted-foreground">{tx.note ?? '—'}</td>
-                      <td
-                        className={cn(
-                          'px-4 py-2.5 text-right font-semibold tabular',
-                          moneyIn(tx) && 'text-income-text',
-                        )}
+                {byDay.map(([date, txs]) => (
+                  <tbody key={date}>
+                    <tr className="border-t">
+                      <th
+                        scope="colgroup"
+                        colSpan={6}
+                        className="sticky top-[calc(4rem+env(safe-area-inset-top))] z-10 bg-muted/90 px-6 py-1.5 text-left text-xs font-semibold tracking-wide text-muted-foreground uppercase shadow-[inset_0_-1px_0_var(--color-border)] backdrop-blur"
                       >
-                        {signed(tx)}
-                      </td>
-                      <td className="px-4 py-1">
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          aria-label={`Edit ${tx.payee ?? tx.category_name}`}
-                          onClick={() => openSheet(tx)}
-                        >
-                          <Pencil className="text-muted-foreground" />
-                        </Button>
-                      </td>
+                        {dayLabel(date)}
+                      </th>
                     </tr>
-                  ))}
-                </tbody>
+                    {txs.map((tx) => (
+                      <tr key={tx.id} className="border-t hover:bg-muted/40">
+                        <td className="px-6 py-2.5 font-medium">{tx.payee ?? '—'}</td>
+                        <td className="px-4 py-2.5">
+                          <span className="inline-flex items-center gap-1.5 rounded-full bg-muted px-2.5 py-0.5 text-[13px] font-medium">
+                            <span className="size-2 rounded-[2px]" style={swatchStyle(tx.category_color)} />
+                            {tx.category_name}
+                          </span>
+                          {tx.bill_name && (
+                            <span className="ml-2 text-[13px] text-muted-foreground">{tx.bill_name} bill</span>
+                          )}
+                        </td>
+                        <td className="px-4 py-2.5">
+                          {tx.card_name ? (
+                            <span className="inline-flex items-center gap-1.5 text-[13px]">
+                              <span className="size-2 rounded-[2px]" style={swatchStyle(tx.card_color ?? '#71717a')} />
+                              {tx.card_name}
+                            </span>
+                          ) : (
+                            <span className="text-muted-foreground">—</span>
+                          )}
+                        </td>
+                        <td className="px-4 py-2.5 break-words text-muted-foreground">{tx.note ?? '—'}</td>
+                        <td
+                          className={cn(
+                            'px-4 py-2.5 text-right font-semibold tabular',
+                            moneyIn(tx) && 'text-income-text',
+                          )}
+                        >
+                          {signed(tx)}
+                        </td>
+                        <td className="px-4 py-1">
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            aria-label={`Edit ${tx.payee ?? tx.category_name}`}
+                            onClick={() => openSheet(tx)}
+                          >
+                            <Pencil className="text-muted-foreground" />
+                          </Button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                ))}
               </table>
             </div>
           </>

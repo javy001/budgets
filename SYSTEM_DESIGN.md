@@ -337,11 +337,15 @@ client doesn't need to fetch again.
   `-`) makes the amount negative.
 - **Deletes** happen right away, with an Undo in the toast
   (`useDeleteWithUndo`); removing a category from a plan works the same way.
+- **Transactions list**: grouped under a header per day, newest first, on every
+  screen size. Phones show a list of rows; desktop shows a table (payee,
+  category, card, note, amount) with each day's header spanning it. Day headers
+  stick below the app header while their day scrolls past; the desktop table
+  has no horizontal scroll (that would stop them sticking), so columns wrap.
 - **Phones** (below 768px): a bottom tab bar with a "+" button (the first three
   sections are tabs; the rest are under More), dialogs become bottom sheets,
-  transactions are listed under a header per day (swipe left to delete), and
-  swiping sideways changes month. Safe-area padding keeps content clear of the
-  notch and home indicator.
+  transactions swipe left to delete, and swiping sideways changes month.
+  Safe-area padding keeps content clear of the notch and home indicator.
 - **Theme**: System, Light or Dark, saved locally and applied before first
   paint. Colours are CSS variables in `src/index.css`. Over budget and
   shortfalls use `--over` (`#ed5454`). Category colours are lightened in dark
