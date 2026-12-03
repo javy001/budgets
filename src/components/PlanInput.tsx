@@ -28,7 +28,7 @@ export function PlanInput({ id, label, cents, onSave, className }: Props) {
     handled.current = true;
     const next = parseDollarsToCents(draft === '' ? '0' : draft);
     if (next === null) {
-      toast.error('Enter an amount, like 250 or 250.00');
+      toast.error('That amount is too large');
       setDraft(null);
       return;
     }
@@ -51,7 +51,6 @@ export function PlanInput({ id, label, cents, onSave, className }: Props) {
       </span>
       <input
         id={id}
-        inputMode="decimal"
         enterKeyHint="done"
         autoComplete="off"
         {...field}

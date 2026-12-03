@@ -139,7 +139,6 @@ function TransactionForm({ transaction, onDone }: { transaction?: Transaction; o
           </span>
           <Input
             id="tx-amount"
-            inputMode="decimal"
             enterKeyHint="next"
             autoComplete="off"
             placeholder="0.00"

@@ -32,7 +32,7 @@ export function CategoryForm({ category, onDone }: { category: Category | null; 
   const paycheckField = useAmountField(paycheck, setPaycheck);
   const paycheckCents = paycheck.trim() ? parseDollarsToCents(paycheck) : null;
   const paycheckError =
-    paycheck.trim() && (paycheckCents === null || paycheckCents === 0) ? 'Enter an amount, like 2600' : undefined;
+    paycheck.trim() && (paycheckCents === null || paycheckCents === 0) ? 'Enter an amount, like 2,600.00' : undefined;
   const [submitted, setSubmitted] = React.useState(false);
   const nameError = name.trim() ? undefined : 'Give it a name';
   const fail = (err: Error) => toast.error(err.message);
@@ -152,7 +152,6 @@ export function CategoryForm({ category, onDone }: { category: Category | null; 
             </span>
             <Input
               id="cat-paycheck"
-              inputMode="decimal"
               autoComplete="off"
               {...paycheckField}
               aria-invalid={submitted && !!paycheckError}

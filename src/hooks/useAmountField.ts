@@ -1,8 +1,10 @@
 import React from 'react';
-import { formatAmountTyping } from '@/lib/money';
+import { centsToInput, formatAmountTyping, parseDollarsToCents } from '@/lib/money';
 
-// Wires an amount input so it shows commas as you type ("1,234.50"), keeping
-// the cursor after the same digit. Spread the result onto the <input>.
+// Wires an amount input cash-register style: the decimal point is always there
+// and digits fill in from the right ("1000" shows "10.00"), with commas, keeping
+// the cursor before the same digits. Pasting a written amount ("12.50", "$1,200")
+// takes it as dollars. Spread the result onto the <input>.
 export function useAmountField(value: string, onChange: (text: string) => void) {
   const ref = React.useRef<HTMLInputElement>(null);
   const caret = React.useRef<number | null>(null);
@@ -18,9 +20,19 @@ export function useAmountField(value: string, onChange: (text: string) => void) 
   return {
     ref,
     value,
+    inputMode: 'numeric' as const,
     onChange: (e: React.ChangeEvent<HTMLInputElement>) => {
-      const { text, caret: next } = formatAmountTyping(e.target.value, e.target.selectionStart ?? undefined);
-      caret.current = next;
+      const next = formatAmountTyping(e.target.value, e.target.selectionStart ?? undefined);
+      if (!next) return; // too large: keep what was there
+      caret.current = next.caret;
+      onChange(next.text);
+    },
+    onPaste: (e: React.ClipboardEvent<HTMLInputElement>) => {
+      const cents = parseDollarsToCents(e.clipboardData.getData('text'));
+      if (cents === null) return;
+      e.preventDefault();
+      const text = cents === 0 ? '' : centsToInput(cents);
+      caret.current = text.length;
       onChange(text);
     },
   };

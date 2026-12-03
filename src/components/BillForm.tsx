@@ -32,7 +32,7 @@ export function BillForm({ bill, onDone }: { bill: Bill | null; onDone: () => vo
     : 'Pick the category it’s paid from';
   const amountCents = amount.trim() ? parseDollarsToCents(amount) : null;
   const amountError =
-    amount.trim() && (amountCents === null || amountCents === 0) ? 'Enter an amount, like 120, or leave it blank' : undefined;
+    amount.trim() && (amountCents === null || amountCents === 0) ? 'Enter an amount, like 120.00, or leave it blank' : undefined;
   const day = Number(dueDay);
   const dueDayError = dueDay.trim() && Number.isInteger(day) && day >= 1 && day <= 31 ? undefined : 'Pick a day from 1 to 31';
   const fail = (err: Error) => toast.error(err.message);
@@ -135,7 +135,6 @@ export function BillForm({ bill, onDone }: { bill: Bill | null; onDone: () => vo
           </span>
           <Input
             id="bill-amount"
-            inputMode="decimal"
             autoComplete="off"
             {...amountField}
             aria-invalid={submitted && !!amountError}

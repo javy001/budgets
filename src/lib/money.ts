@@ -13,46 +13,33 @@ export const formatCents = (cents: number, { whole = false } = {}) => {
   return cents < 0 ? `−${text}` : text;
 };
 
-// For an input's value: 123456 -> "1,234.56", 120000 -> "1,200", 0 -> "0"
-export const centsToInput = (cents: number) =>
-  formatAmountTyping(cents % 100 === 0 ? String(cents / 100) : (cents / 100).toFixed(2)).text;
-
 const groupThousands = (digits: string) => digits.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
 
-// Tidies an amount as it's typed: keeps digits and one decimal point (two
-// places at most), drops leading zeros, and puts commas between thousands.
-// `caret` is where the cursor was in `raw`; the result says where it goes now,
-// so it stays after the same digit as commas come and go.
-export function formatAmountTyping(raw: string, caret = raw.length) {
-  let whole = '';
-  let fraction: string | null = null;
-  let kept = 0; // digits and the point kept from before the caret
-  for (let i = 0; i < raw.length; i++) {
-    const ch = raw[i];
-    let keep = false;
-    if (ch >= '0' && ch <= '9') {
-      if (fraction === null) {
-        whole += ch;
-        keep = true;
-      } else if (fraction.length < 2) {
-        fraction += ch;
-        keep = true;
-      }
-    } else if (ch === '.' && fraction === null) {
-      fraction = '';
-      keep = true;
-    }
-    if (keep && i < caret) kept += 1;
-  }
-  // Leading zeros go, but "0" stays in front of a point and on its own
-  const trimmed = whole.replace(/^0+(?=\d)/, '');
-  kept = Math.max(0, kept - (whole.length - trimmed.length));
-  const text = groupThousands(trimmed) + (fraction === null ? '' : `.${fraction}`);
+const MAX_CENTS = 2_147_483_647; // the database's integer column
 
-  // The new caret: just after the kept-th digit or point
-  let pos = 0;
-  for (let seen = 0; pos < text.length && seen < kept; pos++) {
-    if (text[pos] !== ',') seen += 1;
+// For an input's value: always two decimal places. 123456 -> "1,234.56", 0 -> "0.00"
+export const centsToInput = (cents: number) =>
+  `${groupThousands(String(Math.floor(cents / 100)))}.${String(cents % 100).padStart(2, '0')}`;
+
+// Tidies an amount as it's typed, cash-register style: the decimal point is
+// always there and digits fill in from the right, so "1" is 0.01, "1000" is
+// 10.00. Anything that isn't a digit is dropped and commas go between
+// thousands; with no digits left (or only zeros) the field is empty.
+// `caret` is where the cursor was in `raw`; the result says where it goes now,
+// keeping the same number of digits after it. Null means too large to accept.
+export function formatAmountTyping(raw: string, caret = raw.length): { text: string; caret: number } | null {
+  const digits = raw.replace(/\D/g, '').replace(/^0+/, '');
+  if (digits === '') return { text: '', caret: 0 };
+  const cents = Number(digits);
+  if (!Number.isSafeInteger(cents) || cents > MAX_CENTS) return null;
+  const text = centsToInput(cents);
+
+  // The new caret: just before the same number of digits from the end
+  const after = Math.min(raw.slice(caret).replace(/\D/g, '').length, digits.length);
+  let pos = text.length;
+  for (let seen = 0; pos > 0 && seen < after; ) {
+    pos -= 1;
+    if (text[pos] >= '0' && text[pos] <= '9') seen += 1;
   }
   return { text, caret: pos };
 }
@@ -67,7 +54,7 @@ export const parseDollarsToCents = (input: string): number | null => {
   const whole = Number(match[1] || '0');
   const fraction = Number((match[2] ?? '').padEnd(2, '0'));
   const cents = whole * 100 + fraction;
-  return Number.isSafeInteger(cents) && cents <= 2_147_483_647 ? cents : null;
+  return Number.isSafeInteger(cents) && cents <= MAX_CENTS ? cents : null;
 };
 
 // Share of a plan used, as a whole percent (0 planned -> 0, or 100 if anything was spent)

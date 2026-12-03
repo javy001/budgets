@@ -147,8 +147,13 @@ The names of the migration files that have been applied.
 - **Money is integer cents** in the database, the API and the client.
   `src/lib/money.ts` is the only place it becomes text: `formatCents`, where a
   negative amount gets a real minus sign (`−$5.00`). What people type is parsed
-  as text, not as floats (`parseDollarsToCents`), and amount inputs add commas
-  as you type (`useAmountField`).
+  as text, not as floats (`parseDollarsToCents`).
+- **Amount inputs type like a cash register** (`useAmountField`,
+  `formatAmountTyping`): the decimal point is always there and digits fill in
+  from the right, so typing `10` is $0.10 and `1000` is $10.00, with commas
+  added as you go. Only digits count (phones get the number pad); clearing
+  every digit leaves the field empty. Pasting a written amount (`12.50`,
+  `$1,200`) takes it as dollars.
 - **Dates are `'YYYY-MM-DD'` strings** and months are `'YYYY-MM'` strings,
   everywhere: in the database driver (DATE columns are not turned into JS
   Dates), the API, the URL and query keys.
