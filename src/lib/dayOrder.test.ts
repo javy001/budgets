@@ -4,6 +4,7 @@ import {
   groupByDay,
   moveTransaction,
   slotAt,
+  slotInFull,
   slotsFor,
   type LayoutItem,
 } from './dayOrder';
@@ -88,5 +89,35 @@ describe('slotAt', () => {
     expect(slotAt(items, 150)).toEqual({ date: '2026-12-03', index: 0 });
     expect(slotAt(items, 200)).toEqual({ date: '2026-12-03', index: 1 });
     expect(slotAt(items, 999)).toEqual({ date: '2026-12-03', index: 2 });
+  });
+});
+
+describe('slotInFull', () => {
+  // b and d are hidden by a filter
+  const shown = list.filter((t) => t.id !== 'b' && t.id !== 'd');
+
+  it('puts it right after the shown transaction above the drop', () => {
+    // c dropped below a, among the shown a, c: lands before the hidden b
+    const slot = slotInFull(list, shown, 'c', { date: '2026-12-05', index: 1 });
+    expect(slot).toEqual({ date: '2026-12-05', index: 1 });
+    expect(ids(moveTransaction(list, 'c', slot))).toBe('a@05 c@05 b@05 d@03 e@03');
+  });
+
+  it('dropped first goes to the top of the whole day', () => {
+    const slot = slotInFull(list, shown, 'e', { date: '2026-12-03', index: 0 });
+    expect(ids(moveTransaction(list, 'e', slot))).toBe('a@05 b@05 c@05 e@03 d@03');
+  });
+
+  it('onto another day, after the shown transaction above', () => {
+    // a dropped below e on the 3rd: after e, the hidden d stays above
+    const slot = slotInFull(list, shown, 'a', { date: '2026-12-03', index: 1 });
+    expect(ids(moveTransaction(list, 'a', slot))).toBe('b@05 c@05 d@03 e@03 a@03');
+  });
+
+  it('changes nothing when nothing is hidden', () => {
+    expect(slotInFull(list, list, 'a', { date: '2026-12-05', index: 2 })).toEqual({
+      date: '2026-12-05',
+      index: 2,
+    });
   });
 });

@@ -11,7 +11,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { swatchStyle, tintStyle } from '@/lib/category';
-import { groupByDay, moveTransaction, type Slot } from '@/lib/dayOrder';
+import { groupByDay, moveTransaction, slotInFull, type Slot } from '@/lib/dayOrder';
 import { tapFeedback } from '@/lib/haptics';
 import { formatCents } from '@/lib/money';
 import { dayLabel, monthLabel } from '@/lib/month';
@@ -73,12 +73,13 @@ export function TransactionsPage() {
   // Grouped under a header per day, newest first as the API returns them
   const byDay = groupByDay(shown);
 
-  // Reordering needs every transaction of a day on screen, so not while filtered
+  // Dragging works on the rows shown. While filtered, a drop lands right after the
+  // shown row above it in the whole day, and hidden rows keep their order.
   const order = useOrderTransactions(month);
   const [announcement, setAnnouncement] = React.useState('');
-  const filtered = flow !== 'all' || category !== 'any' || card !== 'any' || q !== '';
-  const reorderable = !filtered && all.length > 1;
-  const onMove = (id: string, slot: Slot) => {
+  const reorderable = shown.length > 1;
+  const onMove = (id: string, shownSlot: Slot) => {
+    const slot = slotInFull(all, shown, id, shownSlot);
     const next = moveTransaction(all, id, slot);
     const ids = next.filter((t) => t.date === slot.date).map((t) => t.id);
     order.mutate({ date: slot.date, ids, next }, { onError: (err) => toast.error(err.message) });
@@ -88,7 +89,7 @@ export function TransactionsPage() {
       `${tx?.payee ?? tx?.category_name} moved to ${dayLabel(slot.date)}, position ${slot.index + 1} of ${ids.length}`,
     );
   };
-  const { draggingId, offset, lineAfter, gripProps } = useTransactionDrag(all, onMove);
+  const { draggingId, offset, lineAfter, gripProps } = useTransactionDrag(shown, onMove);
   const dragStyle = (id: string) =>
     draggingId === id ? { transform: `translateY(${offset}px)` } : undefined;
   const gripLabel = (tx: Transaction) =>

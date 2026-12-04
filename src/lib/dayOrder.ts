@@ -80,3 +80,14 @@ export const slotAt = (items: LayoutItem[], y: number): Slot | undefined => {
     index: above.filter((i) => i.kind === 'row' && i.date === last.date).length,
   };
 };
+
+// A slot among the shown transactions (a filtered list) as a slot in the whole
+// list: right after the shown transaction above it, or the day's top if none is.
+// Hidden transactions keep their order.
+export const slotInFull = (full: Dated[], shown: Dated[], id: string, slot: Slot): Slot => {
+  if (slot.index === 0) return slot;
+  const above = shown.filter((t) => t.date === slot.date && t.id !== id)[slot.index - 1];
+  const day = full.filter((t) => t.date === slot.date && t.id !== id);
+  const at = above ? day.findIndex((t) => t.id === above.id) : -1;
+  return { date: slot.date, index: at < 0 ? day.length : at + 1 };
+};

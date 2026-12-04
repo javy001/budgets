@@ -348,9 +348,11 @@ client doesn't need to fetch again.
   the page scrolls near the edges) reorders within the day, or drops onto
   another day shown and takes that day's date. With the grip focused, the up and
   down arrow keys move one place at a time, crossing into the next day at its
-  ends. Only days with transactions this month can take one. The grips hide
-  while any filter or search is on, since reordering needs the whole day on
-  screen. The list updates right away; a failed save refetches it.
+  ends. Only days shown with transactions can take one. This works while a
+  filter or search is on too: a dropped row goes right after the shown row above
+  it in the whole day (or to the day's top if dropped first), and the hidden
+  rows keep their order. The list updates right away; a failed save refetches
+  it.
 - **Phones** (below 768px): a bottom tab bar with a "+" button (the first three
   sections are tabs; the rest are under More), dialogs become bottom sheets,
   transactions swipe left to delete, and swiping sideways changes month.
